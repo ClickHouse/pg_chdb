@@ -124,7 +124,7 @@ take_str(cursor* c) {
     return val;
 }
 
-/* Parameters as the _n entry points take them, all of it borrowed. */
+/* Parameters as the _n entry points take them; string data is borrowed. */
 typedef struct params {
     const char** names;
     const size_t* name_lens;
@@ -132,6 +132,33 @@ typedef struct params {
     const size_t* value_lens;
     size_t count;
 } params;
+
+/*
+ * Read a name/value list from the setup payload. The arrays are allocated
+ * here, while their strings point into the setup payload.
+ */
+static params
+take_params(cursor* cur) {
+    uint16_t count      = take2(cur);
+    size_t nalloc       = count ? count : 1;
+    const char** names  = not_null(calloc(nalloc, sizeof(*names)));
+    size_t* name_lens   = not_null(calloc(nalloc, sizeof(*name_lens)));
+    const char** values = not_null(calloc(nalloc, sizeof(*values)));
+    size_t* value_lens  = not_null(calloc(nalloc, sizeof(*value_lens)));
+
+    for (uint16_t i = 0; i < count; i++) {
+        str name  = take_str(cur);
+        str value = take_str(cur);
+
+        names[i]      = name.data;
+        name_lens[i]  = name.len;
+        values[i]     = value.data;
+        value_lens[i] = value.len;
+    }
+
+    params result = { names, name_lens, values, value_lens, count };
+    return result;
+}
 
 /* False once the backend has gone, which is not ours to report. */
 static bool
@@ -309,7 +336,8 @@ open_connection(
     uint16_t max_mem,
     uint16_t max_threads,
     uint16_t max_parsers,
-    str timezone
+    str timezone,
+    const params* format_settings
 ) {
     char threads_opt[24];
     snprintf(threads_opt, 24, "--max_threads=%" PRIu16, max_threads);
@@ -322,21 +350,47 @@ open_connection(
     char tz_opt[128];
     snprintf(tz_opt, 128, "--session_timezone=%.*s", (int)timezone.len, timezone.data);
 
-    chdb_connection* conn = chdb_connect(
-        10,
-        (char*[]){
-            "chdb",
-            "--allow_experimental_nullable_tuple_type",
-            "--output_format_json_quote_denormals",
-            "--output_format_native_write_json_as_string",
-            "--output_format_native_encode_types_in_binary_format=0",
-            "--date_time_output_format=iso",
-            threads_opt,
-            parse_opt,
-            mem_opt,
-            tz_opt,
-        }
-    );
+    enum { base_argc = 10 };
+    char* base_argv[base_argc] = {
+        "chdb",
+        "--allow_experimental_nullable_tuple_type",
+        "--output_format_json_quote_denormals",
+        "--output_format_native_write_json_as_string",
+        "--output_format_native_encode_types_in_binary_format=0",
+        "--date_time_output_format=iso",
+        threads_opt,
+        parse_opt,
+        mem_opt,
+        tz_opt,
+    };
+    int argc    = base_argc + (int)format_settings->count;
+    char** argv = not_null(calloc((size_t)argc, sizeof(*argv)));
+    memcpy(argv, base_argv, sizeof(base_argv));
+
+    for (size_t i = 0; i < format_settings->count; i++) {
+        size_t name_len  = format_settings->name_lens[i];
+        size_t value_len = format_settings->value_lens[i];
+        char* option     = not_null(malloc(2 + name_len + 1 + value_len + 1));
+        char* at         = option;
+
+        memcpy(at, "--", 2);
+        at += 2;
+        memcpy(at, format_settings->names[i], name_len);
+        at += name_len;
+        *at++ = '=';
+        memcpy(at, format_settings->values[i], value_len);
+        at += value_len;
+        *at                 = '\0';
+        argv[base_argc + i] = option;
+    }
+
+    chdb_connection* conn = chdb_connect(argc, argv);
+
+    for (size_t i = 0; i < format_settings->count; i++) {
+        free(argv[base_argc + i]);
+    }
+    free(argv);
+
     if (!conn) {
         fail("chdb: unable to connect to chDB");
     }
@@ -347,31 +401,16 @@ open_connection(
 int
 main(void) {
     size_t len;
-    char* setup          = read_setup(&len);
-    cursor cur           = { setup, setup + len };
-    chdbCmdType cmd_type = take1(&cur);
-    uint16_t max_mem     = take2(&cur);
-    uint16_t max_threads = take2(&cur);
-    uint16_t max_parsers = take2(&cur);
-    str timezone         = take_str(&cur);
-    str query            = take_str(&cur);
-    uint16_t npar        = take2(&cur);
-
-    size_t nalloc       = npar ? npar : 1;
-    const char** names  = not_null(calloc(nalloc, sizeof(*names)));
-    size_t* name_lens   = not_null(calloc(nalloc, sizeof(*name_lens)));
-    const char** values = not_null(calloc(nalloc, sizeof(*values)));
-    size_t* value_lens  = not_null(calloc(nalloc, sizeof(*value_lens)));
-    for (uint16_t i = 0; i < npar; i++) {
-        str name  = take_str(&cur);
-        str value = take_str(&cur);
-
-        names[i]      = name.data;
-        name_lens[i]  = name.len;
-        values[i]     = value.data;
-        value_lens[i] = value.len;
-    }
-    params par = { names, name_lens, values, value_lens, npar };
+    char* setup            = read_setup(&len);
+    cursor cur             = { setup, setup + len };
+    chdbCmdType cmd_type   = take1(&cur);
+    uint16_t max_mem       = take2(&cur);
+    uint16_t max_threads   = take2(&cur);
+    uint16_t max_parsers   = take2(&cur);
+    str timezone           = take_str(&cur);
+    str query              = take_str(&cur);
+    params par             = take_params(&cur);
+    params format_settings = take_params(&cur);
 
     /*
      * chDB's own handlers would unwind on a fatal signal, and the unwinder is
@@ -380,7 +419,7 @@ main(void) {
      */
     chdb_set_signal_handlers_enabled(0);
     chdb_connection* conn =
-        open_connection(max_mem, max_threads, max_parsers, timezone);
+        open_connection(max_mem, max_threads, max_parsers, timezone, &format_settings);
 
     int status = EXIT_FAILURE;
     switch (cmd_type) {

@@ -14,12 +14,16 @@ All notable changes to this project will be documented in this file. It uses the
 *   Switched from configuring a connection using a ClickHouse SQL `SET`
     command to passing them as options to libchdb on connection. Requires
     dropping support for libchdb v26.7.0. ([#117])
+*   Added the PostgreSQL `COPY` option `delimiter` as a mapping to the
+    ClickHouse `format_csv_delimiter` setting ([#105]).
 
 ### ⬆️ Dependencies
 
 *   Dropped support for libchdb v26.7.0.
 
   [v0.1.5]: https://github.com/clickhouse/pg_chdb/compare/v0.1.4...v0.1.5
+  [#105]: https://github.com/ClickHouse/pg_chdb/pull/105
+    "ClickHouse/pg_chdb#105 Add support for ClickHouse format settings"
 
 ## [v0.1.4] 2026-11-25
 
