@@ -379,6 +379,16 @@ converting chDB String and JSON values. One of:
     encodings
 *   `truncate` truncates the text at the first invalid byte
 
+### ClickHouse format settings
+
+These PostgreSQL options map to ClickHouse [format settings]:
+
+| PostgreSQL option | ClickHouse setting | Notes |
+|-------------------|--------------------|-------|
+| `delimiter` | `format_csv_delimiter` | CSV only; TSV/TabSeparated formats use a fixed tab delimiter. |
+
+Only the PostgreSQL option name is accepted.
+
 ### Debugging
 
 On error, the chdb_hook `COPY` command includes the [chDB] query it attempted
@@ -456,7 +466,8 @@ which do not identify their original ClickHouse types.
 
 Both options support the same [URL schemes](#url-schemes) and
 [options](#options) as `COPY`; credentials, format, compression, timeout, and
-even an explicit [structure](#structure) all apply. Postgres keeps whatever
+even explicit [structure](#structure) and [ClickHouse format
+settings](#clickhouse-format-settings) all apply. Postgres keeps whatever
 storage parameters remain:
 
 ```sql
@@ -894,6 +905,8 @@ Copyright (c) 2026, ClickHouse
     "ClickHouse Docs: DESCRIBE TABLE"
   [formats]: https://github.com/chdb-io/chdb/blob/main/refs/clickhouse-formats-settings.md#complete-format-names-table
     "chDB Docs: Complete Format Names Table"
+  [format settings]: https://clickhouse.com/docs/reference/settings/formats
+    "ClickHouse Docs: Format Settings"
   [access key ID and access secret]: https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_access-keys.html
     "AWS Identity and Access Management: Manage access keys for IAM users"
   [HMAC key and secret]: https://docs.cloud.google.com/storage/docs/authentication/hmackeys
