@@ -304,40 +304,44 @@ run_insert(chdb_connection conn, str query, const params* par) {
     return error ? EXIT_FAILURE : EXIT_SUCCESS;
 }
 
-static int
-setup_session(
-    chdb_connection conn,
+chdb_connection*
+open_connection(
     uint16_t max_mem,
     uint16_t max_threads,
     uint16_t max_parsers,
     str timezone
 ) {
-    char settings[1024];
+    char threads_opt[24];
+    snprintf(threads_opt, 24, "--max_threads=%" PRIu16, max_threads);
+    char parse_opt[32];
+    snprintf(parse_opt, 32, "--max_parsing_threads=%" PRIu16, max_parsers);
+    char mem_opt[32];
     snprintf(
-        settings,
-        1024,
-        "SET allow_experimental_nullable_tuple_type,"
-        "output_format_json_quote_denormals,"
-        "output_format_native_write_json_as_string,"
-        "output_format_native_encode_types_in_binary_format=0,"
-        "date_time_output_format='iso',"
-        "max_threads=%" PRIu16 ",max_parsing_threads=%" PRIu16
-        ",max_memory_usage=%" PRIu64 ",session_timezone='%.*s'",
-        max_threads,
-        max_parsers,
-        (uint64_t)max_mem * 1024 * 1024,
-        (int)timezone.len,
-        timezone.data
+        mem_opt, 32, "--max_memory_usage=%" PRIu64, (uint64_t)max_mem * 1024 * 1024
     );
-    chdb_result* res = chdb_query(conn, settings, native_format);
-    const char* err  = chdb_result_error(res);
-    if (err) {
-        fprintf(stderr, "%s\n", err);
-        chdb_destroy_query_result(res);
-        return EXIT_FAILURE;
+    char tz_opt[128];
+    snprintf(tz_opt, 128, "--session_timezone=%.*s", (int)timezone.len, timezone.data);
+
+    chdb_connection* conn = chdb_connect(
+        10,
+        (char*[]){
+            "chdb",
+            "--allow_experimental_nullable_tuple_type",
+            "--output_format_json_quote_denormals",
+            "--output_format_native_write_json_as_string",
+            "--output_format_native_encode_types_in_binary_format=0",
+            "--date_time_output_format=iso",
+            threads_opt,
+            parse_opt,
+            mem_opt,
+            tz_opt,
+        }
+    );
+    if (!conn) {
+        fail("chdb: unable to connect to chDB");
     }
-    chdb_destroy_query_result(res);
-    return EXIT_SUCCESS;
+
+    return conn;
 }
 
 int
@@ -375,31 +379,22 @@ main(void) {
      * disposition so the backend sees a plain signal death.
      */
     chdb_set_signal_handlers_enabled(0);
-    chdb_connection* conn = chdb_connect(1, (char*[]){ "chdb" });
-    if (!conn) {
-        fail("chdb: unable to connect to chDB");
-    }
+    chdb_connection* conn =
+        open_connection(max_mem, max_threads, max_parsers, timezone);
 
-    /*
-     * Unfortunately, setting via argv doesn't work, so we have to set them a
-     * an initial query. https://github.com/chdb-io/chdb-core/issues/191
-     */
-    int status = setup_session(*conn, max_mem, max_threads, max_parsers, timezone);
-
-    if (!status) {
-        switch (cmd_type) {
-        case CHDB_CMD_SELECT:
-            status = run_select(*conn, query, &par);
-            break;
-        case CHDB_CMD_INSERT:
-            status = run_insert(*conn, query, &par);
-            break;
-        case CHDB_CMD_DESCRIBE:
-            status = run_query(*conn, query, &par);
-            break;
-        default:
-            fail("chdb: unknown command type");
-        }
+    int status = EXIT_FAILURE;
+    switch (cmd_type) {
+    case CHDB_CMD_SELECT:
+        status = run_select(*conn, query, &par);
+        break;
+    case CHDB_CMD_INSERT:
+        status = run_insert(*conn, query, &par);
+        break;
+    case CHDB_CMD_DESCRIBE:
+        status = run_query(*conn, query, &par);
+        break;
+    default:
+        fail("chdb: unknown command type");
     }
 
     fflush(stderr);

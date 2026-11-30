@@ -9,8 +9,8 @@ CREATE EXTENSION
 
 # SELECT * FROM chdb_query('version()') AS (version text);
  version
-----------
- 26.7.2.1
+-----------
+ 26.11.2.4
 (1 row)
 ```
 

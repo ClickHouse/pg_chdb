@@ -7,9 +7,23 @@ All notable changes to this project will be documented in this file. It uses the
   [Semantic Versioning]: https://semver.org/spec/v2.0.0.html
     "Semantic Versioning 2.0.0"
 
-## [v0.1.4] Unreleased
+## [v0.1.5] Unreleased
 
-### ⚡ 2026-11-25
+### ⚡ Improvements
+
+*   Switched from configuring a connection using a ClickHouse SQL `SET`
+    command to passing them as options to libchdb on connection. Requires
+    dropping support for libchdb v26.7.0. ([#117])
+
+### ⬆️ Dependencies
+
+*   Dropped support for libchdb v26.7.0.
+
+  [v0.1.5]: https://github.com/clickhouse/pg_chdb/compare/v0.1.4...v0.1.5
+
+## [v0.1.4] 2026-11-25
+
+### ⚡ Improvements
 
 *   Added a control file and installation script to support
     `CREATE EXTENSION chdb_hook`. This allows chd_hook to be listed in
