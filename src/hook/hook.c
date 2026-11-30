@@ -104,6 +104,8 @@ static int chdb_max_parsers = 0;
  */
 static char* chdb_host_credentials_roles = NULL;
 
+static char* chdb_clickhouse_path = NULL;
+
 /*
  * Returns true if `arn` looks like an IAM role ARN, such as
  * arn:aws:iam::123456789012:role/name. Only AWS role ARNs are recognized so
@@ -470,9 +472,9 @@ copy_url_into(RangeVar* relation, char* url, chdbCopyContext* ctx) {
     copy->is_from  = true;
     copy->filename = url;
 
-    ctx->url      = url;
-    ctx->scheme   = option_url_scheme(url, CHDB_COPY_FROM);
-    ctx->cmd_type = CHDB_CMD_SELECT;
+    ctx->url    = url;
+    ctx->scheme = option_url_scheme(url, CHDB_COPY_FROM);
+    ctx->kind   = select_query;
 
     /* Make newly created relation visible */
     CommandCounterIncrement();
@@ -524,13 +526,14 @@ chDBProcessUtilityHook(
             }
             chdbCopyContext ctx = {
                 .scheme      = scheme,
-                .cmd_type    = copy->is_from ? CHDB_CMD_SELECT : CHDB_CMD_INSERT,
+                .kind        = copy->is_from ? select_query : insert_query,
                 .url         = copy->filename,
                 .max_memory  = (uint16_t)chdb_max_memory,
                 .max_threads = (uint16_t)chdb_max_threads,
                 .max_parsers = (uint16_t)chdb_max_parsers,
                 .host_credentials =
                     chdb_may_use_host_credentials(chdb_host_credentials_roles),
+                .program = chdb_clickhouse_path,
             };
 
             open_copy_relation(copy, &ctx);
@@ -561,6 +564,7 @@ chDBProcessUtilityHook(
             .max_parsers = (uint16_t)chdb_max_parsers,
             .host_credentials =
                 chdb_may_use_host_credentials(chdb_host_credentials_roles),
+            .program = chdb_clickhouse_path,
         };
 
         /* Reject read-only transaction before requesting remote schema */

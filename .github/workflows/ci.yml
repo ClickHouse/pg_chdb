@@ -21,7 +21,7 @@ jobs:
           no-os: windows
 
   test:
-    name: ${{ matrix.pg.emoji }} ${{ matrix.pg.arch }} 🐘 ${{ matrix.pg.version }} 🏠 ${{ matrix.libchdb }} ${{ matrix.build }}
+    name: ${{ matrix.pg.emoji }} ${{ matrix.pg.arch }} 🐘 ${{ matrix.pg.version }} 🏠 ${{ matrix.clickhouse }}
     needs: matrix
     runs-on: ${{ matrix.pg.runner }}
     permissions:
@@ -31,11 +31,16 @@ jobs:
       fail-fast: false
       matrix:
         pg: ${{ fromJson(needs.matrix.outputs.matrix) }}
-        build: [dynamic, static]
-        libchdb: [v26.11.1, v26.9.0, v26.7.0, v26.7.3]
+        clickhouse:
+          - v26.11.6.4-stable
+          - v26.10.18.3-stable
+          - v26.9.42.15-stable
+          - v26.8.51.4-lts
     env:
-      BUNDLE_LIBCHDB: ${{ case(matrix.pg.os == 'linux' || matrix.build == 'static', '1', '') }}
-      LIBCHDB_BUILD: ${{ matrix.build }}
+      BUNDLE_CLICKHOUSE: 1
+      CLICKHOUSE_VERSION: ${{ matrix.clickhouse }}
+      # Install ClickHouse on the Postgres server's PATH.
+      CLICKHOUSE_BINDIR: ${{ case(matrix.pg.os == 'linux', '/usr/bin', '/usr/local/bin') }}
       MAX_CONCURRENT_TESTS: 10
     steps:
       - name: Checkout the Repository
@@ -49,47 +54,18 @@ jobs:
       - name: Install IPC::Run on macOS
         if: matrix.pg.os == 'macos'
         run: cpanm --notest IPC::Run
-      - name: Get chDB Version
-        id: chdb
-        run: make LIBCHDB_VERSION=${{ matrix.libchdb }} libchdb-variables BUNDLE_LIBCHDB=1 >> $GITHUB_OUTPUT
-      - name: Cache chDB
-        id: cache-chdb
+      - name: Get ClickHouse Version
+        id: clickhouse
+        run: make clickhouse-variables >> $GITHUB_OUTPUT
+      - name: Cache ClickHouse
         uses: actions/cache@v6
         with:
-          key: ${{ steps.chdb.outputs.directory }}-${{ matrix.build }}
-          path: |
-            ${{ steps.chdb.outputs.directory }}/lib/libchdb.*
-            ${{ steps.chdb.outputs.directory }}/include/chdb.h
-      # chdb_helper can be shared across PG versions
-      - name: Cache chDB Helper
-        if: matrix.build == 'static'
-        id: cache-helper
-        uses: actions/cache@v6
-        with:
-          key: helper-${{ runner.os }}-${{ matrix.pg.arch }}-${{ steps.chdb.outputs.version }}-${{ hashFiles('src/helper/*.c', 'src/setup.h') }}
-          path: |
-            src/helper/chdb_helper
-            src/helper/chdb_helper.o
-      - name: Freshen chDB Helper
-        if: steps.cache-helper.outputs.cache-hit == 'true'
-        run: touch src/helper/chdb_helper*
-      - name: Install libchdb.so
-        if: matrix.build == 'dynamic' && matrix.pg.os == 'macos'
-        # macOS requires libchdb.so to be code signed in its home. For dynamic
-        # builds on macOS, we use BUNDLE_LIBCHDB=1 only here to download,
-        # install, and sign libchdb.so.
-        run: |
-          set -eu
-          make ${{ steps.chdb.outputs.directory }}/lib/libchdb.so BUNDLE_LIBCHDB=1 LIBCHDB_VERSION=${{ matrix.libchdb }}
-          sudo BUNDLE_LIBCHDB=1 LIBCHDB_VERSION=${{ matrix.libchdb }} make install-libchdb
-          sudo mkdir -p /usr/local/include
-          sudo cp ${{ steps.chdb.outputs.directory }}/include/chdb.* /usr/local/include
-          sudo install_name_tool -id /usr/local/lib/libchdb.so /usr/local/lib/libchdb.so
-          sudo codesign -f -s - /usr/local/lib/libchdb.so
+          key: ${{ steps.clickhouse.outputs.directory }}
+          path: ${{ steps.clickhouse.outputs.directory }}/clickhouse
       - name: Build
         run: make -j $(nproc)
       - name: Install
-        run: sudo --preserve-env=BUNDLE_LIBCHDB,LIBCHDB_BUILD make install
+        run: sudo --preserve-env=BUNDLE_CLICKHOUSE,CLICKHOUSE_VERSION,CLICKHOUSE_BINDIR make install
       - name: Configure AWS credentials # for s3.sql round-trip test
         uses: aws-actions/configure-aws-credentials@v6
         with:
@@ -124,6 +100,6 @@ jobs:
         run: |
           (cd src/hook && rm -rf chdb_hook.* hook.o)
           make -j $(nproc) NO_FILE_SCHEME=1
-          sudo --preserve-env=BUNDLE_LIBCHDB,LIBCHDB_BUILD make install
+          sudo --preserve-env=BUNDLE_CLICKHOUSE,CLICKHOUSE_VERSION,CLICKHOUSE_BINDIR make install
           make installcheck TAP_TESTS= TESTS=test/sql/file.sql || true
           grep -s 'could not open file' regression.diffs

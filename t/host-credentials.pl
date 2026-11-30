@@ -236,7 +236,7 @@ subtest 'role_arn names a role to assume' => sub {
     check_query(
         $node, 'COPY TO',
         qq{SET ROLE member; COPY stuff TO '$url' (role_arn '$role_arn')},
-        qr/^$|chdb: error executing chDB query/,
+        qr/^$|\QDB::Exception: Message: Access Denied/,
         qr[\QINSERT INTO FUNCTION s3({url:String}, extra_credentials(role_arn = {role_arn:String}), {format:String}, {structure:String}) SETTINGS s3_truncate_on_insert = 1, s3_request_timeout_ms = 30000],
         $signed_params,
     );

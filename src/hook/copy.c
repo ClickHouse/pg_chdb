@@ -1,5 +1,5 @@
 /*
- * Turning a COPY into a chDB query and running it through a helper process.
+ * Run COPY queries with clickhouse local.
  */
 
 #include <inttypes.h>
@@ -169,27 +169,26 @@ chdb_copy(chdbCopyContext* ctx) {
     const char* values[CHDB_MAX_TABLEFUNC_ARGS];
     size_t param_count = make_ch_query(ctx, &ch_query, names, values);
 
-    /* Hand off to the helper. */
     chdbHelperContext hcx = {
-        .cmd              = ctx->cmd_type,
         .max_memory       = ctx->max_memory,
         .max_threads      = ctx->max_threads,
         .max_parsers      = ctx->max_parsers,
+        .insert           = ctx->kind == insert_query,
         .host_credentials = ctx->host_credentials,
+        .program          = ctx->program,
     };
     chdbHelper* helper =
         chdb_helper_start(&hcx, ch_query.data, names, values, param_count);
     uint64_t num_rows =
-        ctx->cmd_type == CHDB_CMD_SELECT
-            ? chdb_copy_receive(
-                  ctx->rel,
-                  ctx->attnums,
-                  ctx->rtable,
-                  ctx->rteperminfos,
-                  ctx->encoding_check,
-                  helper
-              )
-            : chdb_copy_send(ctx->rel, ctx->structure, ctx->attnums, helper);
+        hcx.insert ? chdb_copy_send(ctx->rel, ctx->structure, ctx->attnums, helper)
+                   : chdb_copy_receive(
+                         ctx->rel,
+                         ctx->attnums,
+                         ctx->rtable,
+                         ctx->rteperminfos,
+                         ctx->encoding_check,
+                         helper
+                     );
     chdb_helper_finish(helper);
 
     AtEOXact_GUC(true, nestlevel);
@@ -205,7 +204,7 @@ chdb_describe(chdbCopyContext* ctx) {
     const char* names[CHDB_MAX_TABLEFUNC_ARGS];
     const char* values[CHDB_MAX_TABLEFUNC_ARGS];
 
-    describe.cmd_type = CHDB_CMD_DESCRIBE;
+    describe.kind = describe_query;
     /* Ask chDB to infer structure when none was provided */
     if (describe.structure[0] == '\0') {
         describe.structure = "auto";
@@ -214,11 +213,11 @@ chdb_describe(chdbCopyContext* ctx) {
 
     size_t param_count    = make_ch_query(&describe, &ch_query, names, values);
     chdbHelperContext hcx = {
-        .cmd              = describe.cmd_type,
         .max_memory       = describe.max_memory,
         .max_threads      = describe.max_threads,
         .max_parsers      = describe.max_parsers,
         .host_credentials = describe.host_credentials,
+        .program          = describe.program,
     };
     chdbHelper* helper =
         chdb_helper_start(&hcx, ch_query.data, names, values, param_count);
@@ -243,7 +242,7 @@ chdb_describe(chdbCopyContext* ctx) {
 /* Truncate on insert changes nothing outside INSERT INTO FUNCTION */
 static const char*
 truncate_setting(chdbCopyContext* ctx, const char* setting) {
-    return ctx->cmd_type == CHDB_CMD_INSERT ? setting : "";
+    return ctx->kind == insert_query ? setting : "";
 }
 
 static size_t
@@ -257,9 +256,9 @@ make_ch_query(
     appendStringInfo(
         query,
         "%s %s(",
-        ctx->cmd_type == CHDB_CMD_DESCRIBE ? "DESCRIBE TABLE"
-        : ctx->cmd_type == CHDB_CMD_SELECT ? "SELECT * FROM"
-                                           : "INSERT INTO FUNCTION",
+        ctx->kind == describe_query ? "DESCRIBE TABLE"
+        : ctx->kind == select_query ? "SELECT * FROM"
+                                    : "INSERT INTO FUNCTION",
         table_function[ctx->scheme]
     );
 
@@ -439,13 +438,17 @@ make_ch_query(
     }
 
     /* file and hdfs name a setting only for INSERT, so DESCRIBE may open the clause */
-    if (ctx->cmd_type == CHDB_CMD_DESCRIBE) {
+    if (ctx->kind == insert_query) {
+        appendStringInfoString(
+            query, " SELECT * FROM file(stdin, 'Native', {structure:String})"
+        );
+    } else if (ctx->kind == describe_query) {
         bool joins = ctx->scheme != file_scheme && ctx->scheme != hdfs_scheme;
 
         appendStringInfo(
             query, "%sdescribe_compact_output=1", joins ? ", " : " SETTINGS "
         );
-    } else if (ctx->cmd_type == CHDB_CMD_SELECT && ctx->preserve_nested) {
+    } else if (ctx->kind == select_query && ctx->preserve_nested) {
         bool joins = ctx->scheme != file_scheme && ctx->scheme != hdfs_scheme;
 
         /* Table functions parse structure per query; keep Nested fields together. */

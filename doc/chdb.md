@@ -16,7 +16,7 @@ CREATE EXTENSION
 
 ## Description
 
-The `chdb` extension runs [chDB] queries in a helper process.
+The `chdb` extension starts a [clickhouse local] process for each query.
 
 ## Functions
 
@@ -89,6 +89,16 @@ See [Text Encoding in the `chdb_hook` documentation][text encoding] for how
 chDB byte strings map to Postgres `text`, `bytea`, and other types.
 
 ## Settings
+
+### `chdb.clickhouse_path`
+
+```sql
+SET chdb.clickhouse_path = '/opt/clickhouse/bin/clickhouse';
+```
+
+Choose which program runs [clickhouse local]. The default is `clickhouse`.
+For names with no slash, Postgres searches its own `PATH`. By default, only
+superusers can change this setting.
 
 ### `chdb.host_credentials_roles`
 
@@ -202,6 +212,8 @@ upgrade.
 
 Copyright (c) 2026, ClickHouse
 
+  [clickhouse local]: https://clickhouse.com/docs/operations/utilities/clickhouse-local
+    "ClickHouse Docs: clickhouse-local"
   [chDB]: https://clickhouse.com/chdb
     "chDB - fast, reliable, and scalable in-process database"
   [`pg_get_loaded_modules()`]: https://pgpedia.info/g/pg_get_loaded_modules.html

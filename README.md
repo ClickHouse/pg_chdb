@@ -130,64 +130,45 @@ closely approximate the performance of the other formats.
 Architecture
 ------------
 
-The chdb and chdb_hook extensions rely on a `chdb_helper` process to execute
-[chDB] queries. The helper keeps the resource consumption of [chDB] separate
-from the main Postgres process, an advantage for an occasionally-used workflow
-such as loading data from a data lake.
+The `chdb` and `chdb_hook` extensions start a separate [clickhouse local]
+process for each query. ClickHouse uses its own memory, outside Postgres.
 
 ```
-                  +-------------+
-                  |   helper    |
-+----------+      |    app      |      +------+
-| Postgres |      | +---------+ |      | chDB |
-| Backend  |----->| |  chDB   | |----->| Data |
-+----------+      | | Library | |      +------+
-                  | +---------+ |
-                  +-------------+
++----------+      +------------------+      +------+
+| Postgres |      | clickhouse local |      | Data |
+| Backend  |----->|     process      |----->|      |
++----------+      +------------------+      +------+
 ```
 
-Unlike a background worker, the helper holds no Postgres shared memory and the
-postmaster does not manage it. This isolates crashes from affecting Postgres.
-A helper that dies triggers an error only in the backend that started it,
-leaving other sessions untouched.
+If `clickhouse local` crashes, only the session that started it gets an error.
 
 > [!IMPORTANT]
-> For each query, the helper connects to a temporary chDB database on disk to
-> execute it. As a consequence, each query currently runs in complete
-> isolation from all other queries. Don't create a table and expect to query
-> it in a subsequent query.
+> Each query gets its own temporary directory under `base/pgsql_tmp` in the
+> Postgres data directory. Tables created in one query are unavailable to
+> later queries.
 
 Dependencies
 ------------
 
-The `chdb` extension requires PostgreSQL 15 or higher and the [chDB] library
-v26.7.0 or greater (currently available only for Linux and macOS). The
-simplest way to install it is via the [lib.chdb.io] shell script:
+The `chdb` extension requires PostgreSQL 15 or later and ClickHouse 26.8 or
+later, available for Linux and macOS. Use the [ClickHouse install] script,
+then put `clickhouse` on the Postgres server's `PATH`.
 
 ```sh
-curl -sL https://lib.chdb.io | bash
+curl https://clickhouse.com/ | sh
+sudo install clickhouse /usr/bin/
 ```
 
-On macOS you may need to sign the library before building the extension:
+You can also set `chdb.clickhouse_path` and `chdb_hook.clickhouse_path` to
+the full path. Make sure the Postgres user can run the binary.
+
+Set `BUNDLE_CLICKHOUSE=1` before running the [installation](#installation)
+commands to download and install ClickHouse. Set `CLICKHOUSE_BINDIR` to
+choose where it goes. It defaults to `/usr/local/bin`.
 
 ```sh
-sudo install_name_tool -id /usr/local/lib/libchdb.so /usr/local/lib/libchdb.so
-sudo codesign -f -s - /usr/local/lib/libchdb.so
+export BUNDLE_CLICKHOUSE=1
 ```
-
-To statically compile [chDB] into the helper app, set the following variables
-before running the [Installation](#installation) `make` commands.
-
-```sh
-export BUNDLE_LIBCHDB=1 LIBCHDB_BUILD=static
-```
-
-The `Makefile` will download the static `libchdb` library and compile it into
-the app.
-
-On Linux, you can also have the installation process download and install the
-dynamic `libchdb` library by setting `export BUNDLE_LIBCHDB=1` before running
-the [Installation](#installation) `make` commands.
 
 Installation
 ------------
@@ -230,20 +211,15 @@ to find it:
 env PG_CONFIG=/path/to/pg_config make && make installcheck && make install
 ```
 
-If you encounter an error such as:
+If Postgres cannot find `clickhouse`, the query fails with this error.
 
 ```
-chdb_helper.c:22:10: fatal error: 'chdb.h' file not found
+ERROR:  chdb: error executing chDB query
+DETAIL:  could not execute "clickhouse": No such file or directory
 ```
 
-You either need to install [chDB] or tell the compiler where to find it. If,
-for example, you installed it via the [lib.chdb.io] shell script, point to
-`/usr/local`:
-
-``` sh
-make CFLAGS=-I/usr/local/include \
-     LDFLAGS=-L/usr/local/lib
-```
+The server's `PATH` can differ from your shell's. Set `chdb.clickhouse_path`
+and `chdb_hook.clickhouse_path` to the full path to `clickhouse`.
 
 If you encounter an error such as:
 
@@ -295,7 +271,10 @@ Copyright (c) 2026, ClickHouse
   [COPY]: https://www.postgresql.org/docs/current/sql-copy.html "Postgres Docs: COPY"
   [CREATE TABLE]: https://www.postgresql.org/docs/current/sql-createtable.html
     "Postgres Docs: CREATE TABLE"
-  [lib.chdb.io]: https://lib.chdb.io "curl -sL https://lib.chdb.io | bash"
+  [clickhouse local]: https://clickhouse.com/docs/operations/utilities/clickhouse-local
+    "ClickHouse Docs: clickhouse-local"
+  [ClickHouse install]: https://clickhouse.com/docs/install/quick-install-curl
+    "ClickHouse Docs: Install ClickHouse via script using curl"
   [`postgresql.conf` parameters]: https://www.postgresql.org/docs/devel/runtime-config-client.html#RUNTIME-CONFIG-CLIENT-OTHER
   [chdb_hook]: https://pgxn.org/dist/chdb/doc/chdb_hook.html "chdb_hook Docs on PGXN"
   [aws_s3]: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_PostgreSQL.S3Import.html

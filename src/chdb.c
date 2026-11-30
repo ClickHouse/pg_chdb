@@ -37,6 +37,8 @@ static int chdb_max_parsers = 0;
  */
 static char* chdb_host_credentials_roles = NULL;
 
+static char* chdb_clickhouse_path = NULL;
+
 /*
  * _PG_init is the entry-point for the library.
  */
@@ -101,13 +103,12 @@ chdb_query(PG_FUNCTION_ARGS) {
         );
     }
 
-    /* Hand off to the helper. */
     chdbHelperContext ctx = {
-        .cmd              = CHDB_CMD_SELECT,
         .max_memory       = (uint16_t)chdb_max_memory,
         .max_threads      = (uint16_t)chdb_max_threads,
         .max_parsers      = (uint16_t)chdb_max_parsers,
         .host_credentials = chdb_may_use_host_credentials(chdb_host_credentials_roles),
+        .program          = chdb_clickhouse_path,
     };
     chdbHelper* helper = chdb_helper_start(&ctx, sql, NULL, NULL, 0);
     return chdb_select_receive(sql, rsinfo, tupdesc, helper);

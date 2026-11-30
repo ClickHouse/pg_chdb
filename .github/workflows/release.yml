@@ -10,7 +10,7 @@ jobs:
   release:
     name: Release on GitHub and PGXN
     runs-on: ubuntu-latest
-    env: { pg: 19, BUNDLE_LIBCHDB: 1 }
+    env: { pg: 19, BUNDLE_CLICKHOUSE: 1 }
     steps:
       - name: Check out the repo
         uses: actions/checkout@v7
@@ -19,18 +19,6 @@ jobs:
         uses: pgxn/postgres-action@v0
         with:
           version: ${{ env.pg }}
-      # make BUNDLE_LIBCHDB=1 installs libchdb if missing.
-      - name: Get chDB Version
-        id: chdb
-        run: make libchdb-variables >> $GITHUB_OUTPUT
-      - name: Cache chDB
-        id: cache-chdb
-        uses: actions/cache@v6
-        with:
-          key: ${{ steps.chdb.outputs.directory }}-${{ steps.chdb.outputs.version }}
-          path: |
-            ${{ steps.chdb.outputs.directory }}/lib/libchdb.*
-            ${{ steps.chdb.outputs.directory }}/include/chdb.h
       - name: Build Release Archive
         uses: pgxn/release-action@v0
         with:
@@ -39,7 +27,8 @@ jobs:
       - name: Test the Release
         env:
           TAP_TESTS: ""
-          DIST_TEST_SUDO: "sudo --preserve-env=BUNDLE_LIBCHDB,LIBCHDB_BUILD"
+          DIST_TEST_SUDO: "sudo --preserve-env=BUNDLE_CLICKHOUSE,CLICKHOUSE_BINDIR"
+          CLICKHOUSE_BINDIR: /usr/bin
         run: make dist-test
       - name: Release on PGXN
         uses: pgxn/release-action@v0

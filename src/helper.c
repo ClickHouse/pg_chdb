@@ -1,17 +1,14 @@
 /*
- * Starting the chdb_helper process and trading Native blocks with it.
- *
- * libchdb often crashes when an allocation fails. Under postmaster Postgres
- * would kill every backend and run crash recovery. Instead run chDB in an
- * isolated process postmaster never registered.
+ * Run clickhouse local outside Postgres so a ClickHouse crash affects only
+ * the session that started it.
  */
 
 #include "postgres.h"
 
 #include <errno.h>
 #include <fcntl.h>
+#include <inttypes.h>
 #include <signal.h>
-#include <sys/socket.h>
 #include <sys/wait.h>
 #include <unistd.h>
 #ifdef __linux__
@@ -19,9 +16,11 @@
 #endif
 
 #include "access/xact.h"
+#include "common/file_utils.h"
 #include "lib/stringinfo.h"
 #include "mb/pg_wchar.h"
 #include "miscadmin.h"
+#include "storage/fd.h"
 #include "storage/latch.h"
 #include "utils/acl.h"
 #include "utils/memutils.h"
@@ -32,12 +31,11 @@
 #include "pg-clickhouse.h"
 
 #include "helper.h"
-#include "setup.h"
-
-/* The program that links libchdb, installed beside the extension library. */
-#define CHDB_HELPER_PROGRAM "chdb_helper"
 
 #define CHDB_HELPER_ERR_MAX 4096
+
+/* Descriptor clickhouse local reads its queries from. */
+#define CHDB_SCRIPT_FD 3
 
 /* Milliseconds between wakeups while a channel is idle, so errors still drain. */
 #define CHDB_HELPER_POLL_MS 1000
@@ -45,13 +43,14 @@
 struct chdbHelper {
     MemoryContextCallback cleanup;
     pid_t pid;
-    int data;      /* our socketpair end, -1 once closed */
-    int err;       /* error pipe read end, -1 at EOF */
-    int setup;     /* setup pipe write end, -1 once written */
+    int data;      /* our end of stdin or stdout, -1 once closed */
+    int err;       /* stderr read end, -1 at EOF */
+    int script;    /* script write end, -1 once written */
     int data_peer; /* the helper's ends, held only until the fork */
     int err_peer;
-    int setup_peer;
+    int script_peer;
     const char* query;
+    char* path; /* Temporary ClickHouse directory, NULL until created. */
     bool reaped;
     int status;     /* wait status, negative when waitpid gave none */
     int wait_errno; /* why waitpid gave none */
@@ -143,13 +142,16 @@ stop_helper(void* arg) {
 
     close_fd(&h->data);
     close_fd(&h->err);
-    close_fd(&h->setup);
+    close_fd(&h->script);
     close_fd(&h->data_peer);
     close_fd(&h->err_peer);
-    close_fd(&h->setup_peer);
+    close_fd(&h->script_peer);
     if (h->pid > 0 && !h->reaped) {
         kill(h->pid, SIGKILL);
         reap(h);
+    }
+    if (h->path) {
+        PathNameDeleteTemporaryDir(h->path);
     }
 }
 
@@ -183,11 +185,19 @@ helper_error(chdbHelper* h) {
         h->err_len = strlen(h->err_buf);
     }
 
-    const char* version = strstr(h->err_buf, " (version ");
-    const char* close   = version ? strchr(version, ')') : NULL;
-    if (close) {
-        memmove((char*)version, close + 1, strlen(close + 1) + 1);
-        h->err_len = strlen(h->err_buf);
+    /* ClickHouse can nest (official build) inside the version suffix. */
+    char* version = strstr(h->err_buf, " (version ");
+    if (version) {
+        int depth = 0;
+        char* end = version + 1;
+
+        do {
+            depth += *end == '(' ? 1 : *end == ')' ? -1 : 0;
+        } while (depth && *++end);
+        if (*end) {
+            memmove(version, end + 1, strlen(end + 1) + 1);
+            h->err_len = strlen(h->err_buf);
+        }
     }
 
     return h->err_buf;
@@ -204,10 +214,6 @@ helper_end(chdbHelper* h) {
         );
     }
     if (WIFEXITED(h->status)) {
-        if (WEXITSTATUS(h->status) == CHDB_HELPER_LOST_BACKEND) {
-            return "chDB lost the channel to the copy.";
-        }
-
         return psprintf("chDB exited with status %d.", WEXITSTATUS(h->status));
     }
 
@@ -255,7 +261,7 @@ set_flag(int fd, int get, int set, int flag) {
 /* Moves a descriptor clear of the standard ones the helper is about to take. */
 static int
 reserve_fd(int fd) {
-    if (fd > CHDB_SETUP_FD) {
+    if (fd > CHDB_SCRIPT_FD) {
         return fd;
     }
     int high = fcntl(fd, F_DUPFD, 10);
@@ -345,10 +351,8 @@ chdb_check_host_credentials_roles(char** newval, void** extra, GucSource source)
 }
 
 /*
- * Prevent the AWS SDK in the helper from finding credentials on the host: in
- * the environment, in the files it names or defaults to, or from the instance
- * and container metadata services. chDB resolves no other cloud's credentials
- * from the host.
+ * Keep the AWS SDK from reading host credentials from environment variables,
+ * files, or instance and container metadata.
  */
 static void
 hide_host_credentials(void) {
@@ -381,20 +385,24 @@ hide_host_credentials(void) {
  * the backend's Postgres state, so it may only _exit.
  */
 static void
-exec_helper(chdbHelper* h, const char* program, chdbHelperContext* ctx) {
-    char* const argv[] = { (char*)program, NULL };
-    int null           = open("/dev/null", O_RDWR);
+exec_helper(chdbHelper* h, const char* path, chdbHelperContext* ctx) {
+    char* const argv[] = {
+        (char*)ctx->program, "local",          "--path",
+        (char*)path,         "--queries-file", "/dev/fd/" CppAsString2(CHDB_SCRIPT_FD),
+        "--output-format",   "Native",         NULL,
+    };
+    int null = open("/dev/null", O_RDWR);
 
-    h->data_peer  = reserve_fd(h->data_peer);
-    h->err_peer   = reserve_fd(h->err_peer);
-    h->setup_peer = reserve_fd(h->setup_peer);
-    null          = reserve_fd(null);
+    h->data_peer   = reserve_fd(h->data_peer);
+    h->err_peer    = reserve_fd(h->err_peer);
+    h->script_peer = reserve_fd(h->script_peer);
+    null           = reserve_fd(null);
 
-    /* The channel the query does not use must not reach the backend's own. */
-    if (!place_fd(ctx->cmd == CHDB_CMD_INSERT ? h->data_peer : null, STDIN_FILENO) ||
-        !place_fd(ctx->cmd == CHDB_CMD_INSERT ? null : h->data_peer, STDOUT_FILENO) ||
+    /* The stream the query does not use must not reach the backend's own. */
+    if (!place_fd(ctx->insert ? h->data_peer : null, STDIN_FILENO) ||
+        !place_fd(ctx->insert ? null : h->data_peer, STDOUT_FILENO) ||
         !place_fd(h->err_peer, STDERR_FILENO) ||
-        !place_fd(h->setup_peer, CHDB_SETUP_FD)) {
+        !place_fd(h->script_peer, CHDB_SCRIPT_FD)) {
         _exit(126);
     }
 
@@ -408,7 +416,8 @@ exec_helper(chdbHelper* h, const char* program, chdbHelperContext* ctx) {
     prctl(PR_SET_PDEATHSIG, SIGKILL);
 #endif
 
-    execv(argv[0], argv);
+    execvp(argv[0], argv);
+    dprintf(STDERR_FILENO, "could not execute \"%s\": %s\n", argv[0], strerror(errno));
     _exit(127);
 }
 
@@ -438,10 +447,9 @@ write_all(chdbHelper* h, int fd, const void* p, size_t len) {
     return true;
 }
 
-/* Hands the helper its setup payload, then closes the channel it arrived on. */
 static void
-write_setup(chdbHelper* h, const char* setup, size_t len) {
-    if (!write_all(h, h->setup, setup, len)) {
+write_script(chdbHelper* h, const char* script, size_t len) {
+    if (!write_all(h, h->script, script, len)) {
         /*
          * A closed read end means the helper is already going, and it accounts
          * for that better than errno does. Anything else leaves it waiting on
@@ -456,20 +464,28 @@ write_setup(chdbHelper* h, const char* setup, size_t len) {
             errmsg("chdb: could not send the query to chDB: %m")
         );
     }
-    close_fd(&h->setup);
+    close_fd(&h->script);
 }
 
+/* ClickHouse string literals use backslash escapes. */
 static void
-append_string(StringInfo buf, const char* str) {
-    uint32_t len = (uint32_t)strlen(str);
-
-    appendBinaryStringInfo(buf, (char*)&len, sizeof(len));
-    appendBinaryStringInfo(buf, str, len);
+append_literal(StringInfo buf, const char* str) {
+    appendStringInfoChar(buf, '\'');
+    for (; *str; str++) {
+        if (*str == '\'' || *str == '\\') {
+            appendStringInfoChar(buf, '\\');
+        }
+        appendStringInfoChar(buf, *str);
+    }
+    appendStringInfoChar(buf, '\'');
 }
 
-/* The payload src/setup.h describes. */
+/*
+ * Send parameters in the script to keep secrets out of the process list.
+ * Start with SET so clickhouse local reads SQL instead of commands like \i or ls.
+ */
 static void
-build_setup(
+build_script(
     StringInfo buf,
     chdbHelperContext* ctx,
     const char* query,
@@ -477,45 +493,42 @@ build_setup(
     const char* const* values,
     size_t nparams
 ) {
-    appendBinaryStringInfo(buf, (char*)&ctx->cmd, sizeof(ctx->cmd));
-    appendBinaryStringInfo(buf, (char*)&ctx->max_memory, sizeof(ctx->max_memory));
-    appendBinaryStringInfo(buf, (char*)&ctx->max_threads, sizeof(ctx->max_threads));
-    appendBinaryStringInfo(buf, (char*)&ctx->max_parsers, sizeof(ctx->max_parsers));
-
+    appendStringInfo(
+        buf,
+        "SET allow_experimental_nullable_tuple_type,"
+        "output_format_json_quote_denormals,"
+        "output_format_native_write_json_as_string,"
+        "output_format_native_encode_types_in_binary_format=0,"
+        "date_time_output_format='iso',"
+        "max_threads=%u,max_parsing_threads=%u,max_memory_usage=%" PRIu64
+        ",session_timezone=",
+        ctx->max_threads,
+        ctx->max_parsers,
+        (uint64_t)ctx->max_memory * 1024 * 1024
+    );
     /* timestamp maps to DateTime64 without time zone, read in this zone */
-    append_string(buf, pgch_session_timezone());
-    append_string(buf, query);
-
-    uint16_t count = (uint16_t)nparams;
-    appendBinaryStringInfo(buf, (char*)&count, sizeof(count));
+    append_literal(buf, pgch_session_timezone());
     for (size_t i = 0; i < nparams; i++) {
-        append_string(buf, names[i]);
-        append_string(buf, values[i]);
+        appendStringInfo(buf, ",param_%s=", names[i]);
+        append_literal(buf, values[i]);
     }
-
-    if (buf->len > CHDB_SETUP_MAX) {
-        ereport(
-            ERROR,
-            errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
-            errmsg("chdb: query is too large to send to chDB")
-        );
-    }
+    appendStringInfo(buf, ";\n%s", query);
 }
 
 /* Both ends land in `h` before anything can raise, so cleanup owns them. */
 static void
-open_channel(int* first, int* second, bool duplex) {
+open_pipe(int* read_end, int* write_end) {
     int fd[2];
 
-    if ((duplex ? socketpair(AF_UNIX, SOCK_STREAM, 0, fd) : pipe(fd)) < 0) {
+    if (pipe(fd) < 0) {
         ereport(
             ERROR,
             errcode_for_socket_access(),
             errmsg("chdb: could not open a channel to chDB: %m")
         );
     }
-    *first  = fd[0];
-    *second = fd[1];
+    *read_end  = fd[0];
+    *write_end = fd[1];
 }
 
 chdbHelper*
@@ -528,48 +541,51 @@ chdb_helper_start(
 ) {
     chdbHelper* h = palloc0(sizeof(*h));
 
-    h->pid        = -1;
-    h->data       = -1;
-    h->err        = -1;
-    h->setup      = -1;
-    h->data_peer  = -1;
-    h->err_peer   = -1;
-    h->setup_peer = -1;
-    h->query      = query;
+    h->pid         = -1;
+    h->data        = -1;
+    h->err         = -1;
+    h->script      = -1;
+    h->data_peer   = -1;
+    h->err_peer    = -1;
+    h->script_peer = -1;
+    h->query       = query;
 
     /* Registered first, so every descriptor below has an owner already. */
     h->cleanup.func = stop_helper;
     h->cleanup.arg  = h;
     MemoryContextRegisterResetCallback(CurrentMemoryContext, &h->cleanup);
 
-    char pkglib[MAXPGPATH];
-    get_pkglib_path(my_exec_path, pkglib);
-    char program[MAXPGPATH];
-    snprintf(program, sizeof(program), "%s/%s", pkglib, CHDB_HELPER_PROGRAM);
-    if (access(program, X_OK) != 0) {
-        ereport(
-            ERROR,
-            errcode_for_file_access(),
-            errmsg("chdb: could not execute \"%s\": %m", program),
-            errhint("The chdb extension installs chdb_helper beside its libraries.")
-        );
+    StringInfoData script;
+    initStringInfo(&script);
+    build_script(&script, ctx, query, names, values, nparams);
+
+    /*
+     * ClickHouse locks its storage directory. Give each process its own and
+     * use the Postgres temp prefix so Postgres cleans up after a crash.
+     */
+    static uint32_t runs = 0;
+    const char* tmpdir   = "base/" PG_TEMP_FILES_DIR;
+    char* path =
+        psprintf("%s/%s%d.%u.chdb", tmpdir, PG_TEMP_FILE_PREFIX, MyProcPid, runs++);
+    PathNameCreateTemporaryDir(tmpdir, path);
+    h->path = path;
+    path    = psprintf("%s/%s", DataDir, path);
+
+    if (ctx->insert) {
+        open_pipe(&h->data_peer, &h->data);
+    } else {
+        open_pipe(&h->data, &h->data_peer);
     }
-
-    StringInfoData setup;
-    initStringInfo(&setup);
-    build_setup(&setup, ctx, query, names, values, nparams);
-
-    open_channel(&h->data, &h->data_peer, true);
-    open_channel(&h->err, &h->err_peer, false);
-    open_channel(&h->setup_peer, &h->setup, false);
+    open_pipe(&h->err, &h->err_peer);
+    open_pipe(&h->script_peer, &h->script);
 
     /* Only the ends the helper is given may survive its exec. */
     set_flag(h->data, F_GETFD, F_SETFD, FD_CLOEXEC);
     set_flag(h->err, F_GETFD, F_SETFD, FD_CLOEXEC);
-    set_flag(h->setup, F_GETFD, F_SETFD, FD_CLOEXEC);
+    set_flag(h->script, F_GETFD, F_SETFD, FD_CLOEXEC);
     set_flag(h->data, F_GETFL, F_SETFL, O_NONBLOCK);
     set_flag(h->err, F_GETFL, F_SETFL, O_NONBLOCK);
-    set_flag(h->setup, F_GETFL, F_SETFL, O_NONBLOCK);
+    set_flag(h->script, F_GETFL, F_SETFL, O_NONBLOCK);
 
     /* Postgres buffers would otherwise be flushed twice, once by each side. */
     fflush(NULL);
@@ -578,15 +594,15 @@ chdb_helper_start(
         ereport(ERROR, errcode_for_file_access(), errmsg("chdb: could not fork: %m"));
     }
     if (h->pid == 0) {
-        exec_helper(h, program, ctx);
+        exec_helper(h, path, ctx);
     }
-    elog(DEBUG1, "chdb: chdb_helper pid %d", (int)h->pid);
+    elog(DEBUG1, "chdb: clickhouse local pid %d", (int)h->pid);
 
     close_fd(&h->data_peer);
     close_fd(&h->err_peer);
-    close_fd(&h->setup_peer);
-    write_setup(h, setup.data, setup.len);
-    pfree(setup.data);
+    close_fd(&h->script_peer);
+    write_script(h, script.data, script.len);
+    pfree(script.data);
 
     return h;
 }

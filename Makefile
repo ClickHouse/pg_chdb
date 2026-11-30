@@ -29,11 +29,8 @@ endif
 
 CLANG_FORMAT ?= clang-format
 
-# Binary dependency on specific version (for now) of libchdb. Optionally
-# download locally by setting BUNDLE_LIBCHDB and compile statically with
-# LIBCHDB_BUILD=static.
-LIBCHDB_VERSION ?= v26.9.0
-LIBCHDB_BUILD   ?= dynamic
+CLICKHOUSE_VERSION ?= v26.11.6.4-stable
+CLICKHOUSE_BINDIR  ?= /usr/local/bin
 
 # Header-only dependencies, vendored as submodules. clickhouse-c comes from
 # pg-clickhouse-c's own pin, its signatures naming clickhouse-c types, so a
@@ -52,7 +49,7 @@ PG_CPPFLAGS  = -isystem $(CH_C_DIR) -isystem $(PGCH_DIR) -DPGCH_MSG_PREFIX='"$(E
                -DCHC_ERR_MSG_LEN=4096
 
 # Clean up generated files.
-EXTRA_CLEAN  = src/version.h $(SQL_FILES) src/hook/chdb_hook$(DLSUFFIX) src/hook/*.o src/hook/*.bc src/helper/chdb_helper src/helper/*.o test/schedule*
+EXTRA_CLEAN  = src/version.h $(SQL_FILES) src/hook/chdb_hook$(DLSUFFIX) src/hook/*.o src/hook/*.bc test/schedule*
 
 PGXS := $(shell $(PG_CONFIG) --pgxs)
 include $(PGXS)
@@ -62,18 +59,16 @@ ifeq ($(PROVE_FLAGS),)
 PROVE_FLAGS = -fwvj $(if $(MAX_CONCURRENT_TESTS),$(MAX_CONCURRENT_TESTS),$(shell nproc))
 endif
 
-# Build against, install, uninstall a local copy of libchdb.
-ifneq ($(BUNDLE_LIBCHDB),)
-LIBCHDB_DIR = vendor/libchdb-$(LIBCHDB_VERSION)-$(OS)-$(ARCH)
-src/helper/chdb_helper: $(LIBCHDB_DIR)/lib/libchdb.$(if $(filter $(LIBCHDB_BUILD),static),a,so)
-ifneq ($(LIBCHDB_BUILD),static)
-install: install-libchdb
-uninstall: uninstall-libchdb
-endif
+# Download during the build so sudo make install leaves no root-owned download.
+CLICKHOUSE_DIR = vendor/clickhouse-$(CLICKHOUSE_VERSION)-$(OS)-$(ARCH)
+ifneq ($(BUNDLE_CLICKHOUSE),)
+all: $(CLICKHOUSE_DIR)/clickhouse
+install: install-clickhouse
+uninstall: uninstall-clickhouse
 endif
 
 # Require the versioned SQL script.
-all: $(SQL_FILES) src/helper/chdb_helper src/hook/chdb_hook$(DLSUFFIX)
+all: $(SQL_FILES) src/hook/chdb_hook$(DLSUFFIX)
 
 # PGXS tracks no header dependencies, and the vendored libraries are all header.
 # *.bc compiles same sources, so needs same headers.
@@ -105,21 +100,6 @@ uninstall: uninstall-hook
 $(CH_C_DIR)/clickhouse.h: .gitmodules
 	git submodule update --init --recursive
 
-# The only program linking libchdb, kept beside the library that starts it.
-src/helper/chdb_helper: $(wildcard src/helper/*.c) src/setup.h
-	@$(MAKE) -C $(dir $@) all LIBCHDB_DIR=$(LIBCHDB_DIR) LIBCHDB_BUILD=$(LIBCHDB_BUILD)
-
-# Install the helper. Write beside the live copy and rename over it: install
-# unlinks its target first, so a COPY starting in that moment finds no helper.
-# rename leaves no such gap.
-install-helper: src/helper/chdb_helper
-	@to=$(DESTDIR)$(pkglibdir)/chdb_helper; \
-	  $(INSTALL_PROGRAM) $< $$to.new && mv -f $$to.new $$to
-uninstall-helper:
-	rm -f $(DESTDIR)$(pkglibdir)/chdb_helper
-install: install-helper
-uninstall: uninstall-helper
-
 .PHONY: test/schedule$(MAX_CONCURRENT_TESTS)
 test/schedule$(MAX_CONCURRENT_TESTS): schedule = $(if $(TESTS),$(patsubst test/sql/%.sql,%,$(TESTS)),)
 test/schedule$(MAX_CONCURRENT_TESTS):
@@ -131,31 +111,25 @@ endif
 
 installcheck: test/schedule$(MAX_CONCURRENT_TESTS)
 
-# libchdb
-$(LIBCHDB_DIR)/lib/libchdb.so:
-	@env INSTALL_VERSION="$(LIBCHDB_VERSION)" DESTDIR=$(LIBCHDB_DIR) bash vendor/get-libchdb.sh
+$(CLICKHOUSE_DIR)/clickhouse:
+	@env INSTALL_VERSION="$(CLICKHOUSE_VERSION)" DESTDIR=$(CLICKHOUSE_DIR) bash vendor/get-clickhouse.sh
 
-$(LIBCHDB_DIR)/lib/libchdb.a:
-	env INSTALL_VERSION="$(LIBCHDB_VERSION)" DESTDIR=$(LIBCHDB_DIR) STATIC=1 bash vendor/get-libchdb.sh
+# Report the release and cache directory to GitHub Actions.
+clickhouse-variables:
+	@echo VERSION=$(CLICKHOUSE_VERSION)
+	@echo DIRECTORY=$(CLICKHOUSE_DIR)
 
-# GitHub stuff.
-libchdb-version:
-	@echo $(LIBCHDB_VERSION)
-libchdb-variables:
-	@echo VERSION=$(LIBCHDB_VERSION)
-	@echo DIRECTORY=$(LIBCHDB_DIR)
+# Rename into place so COPY can still start during an upgrade.
+install-clickhouse: $(CLICKHOUSE_DIR)/clickhouse
+	$(MKDIR_P) $(DESTDIR)$(CLICKHOUSE_BINDIR)
+	@to=$(DESTDIR)$(CLICKHOUSE_BINDIR)/clickhouse; \
+	  $(INSTALL_PROGRAM) $< $$to.new && mv -f $$to.new $$to
 
-# Install and uninstall libchdb, which is configured to live in /usr/local/lib.
-install-libchdb: $(LIBCHDB_DIR)/lib/libchdb.so
-	$(MKDIR_P) $(DESTDIR)/usr/local/lib
-	$(INSTALL_SHLIB) $< $(DESTDIR)/usr/local/lib
-	if [ "$$(uname -s)" = "Linux" ]; then ldconfig; fi
-
-uninstall-libchdb:
-	rm -f $(DESTDIR)/usr/local/lib/libchdb.so
+uninstall-clickhouse:
+	rm -f $(DESTDIR)$(CLICKHOUSE_BINDIR)/clickhouse
 
 .PHONY: format # Format .c and .h files to project standard in .clang-format.
-format: $(wildcard src/*.c src/*.h src/helper/*.c)
+format: $(wildcard src/*.c src/*.h)
 	@$(CLANG_FORMAT) --style=file:.clang-format -i $^
 
 .PHONY: type-table # Regenerate the data type tables of doc/chdb_hook.md.
@@ -166,7 +140,7 @@ type-table:
 
 .PHONY: clang-tidy # Run clang-tidy static analysis (requires compile_commands.json)
 clang-tidy: compile_commands.json
-	run-clang-tidy -p . $(wildcard src/*.c src/*.h src/helper/*.c)
+	run-clang-tidy -p . $(wildcard src/*.c src/*.h)
 
 .PHONY: lint # Lint the project
 lint: .pre-commit-config.yaml

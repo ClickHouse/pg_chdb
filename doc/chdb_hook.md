@@ -780,6 +780,16 @@ trailing NULs, while `bytea` keeps all N bytes.
 
 ## Settings
 
+### `chdb_hook.clickhouse_path`
+
+```sql
+SET chdb_hook.clickhouse_path = '/opt/clickhouse/bin/clickhouse';
+```
+
+Choose which program runs [clickhouse local]. The default is `clickhouse`.
+For names with no slash, Postgres searches its own `PATH`. By default, only
+superusers can change this setting.
+
 ### `chdb_hook.host_credentials_roles`
 
 ```sql
@@ -884,6 +894,8 @@ SELECT version FROM pg_get_loaded_modules() WHERE module_name = 'chdb_hook';
 
 Copyright (c) 2026, ClickHouse
 
+  [clickhouse local]: https://clickhouse.com/docs/operations/utilities/clickhouse-local
+    "ClickHouse Docs: clickhouse-local"
   [chDB]: https://clickhouse.com/chdb
     "chDB - fast, reliable, and scalable in-process database"
   [Semantic Versioning]: https://semver.org/spec/v2.0.0.html "Semantic Versioning 2.0.0"
