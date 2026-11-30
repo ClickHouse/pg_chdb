@@ -8,8 +8,6 @@
 
 #include "pg-clickhouse-decode.h"
 
-#include "../setup.h"
-
 /* URL schemes that the COPY hook understands. */
 typedef enum scheme {
     http_scheme,
@@ -22,6 +20,13 @@ typedef enum scheme {
     no_scheme, /* Must be last.*/
 } scheme;
 
+/* Statement to build for clickhouse local. */
+typedef enum query_kind {
+    select_query,   /* COPY FROM */
+    insert_query,   /* COPY TO */
+    describe_query, /* CREATE TABLE */
+} query_kind;
+
 /*
  * Contextual data from a COPY command assembled by hook.c and read into copy.c.
  */
@@ -32,13 +37,14 @@ typedef struct chdbCopyContext {
     List* rtable;
     List* rteperminfos;
     scheme scheme;
-    chdbCmdType cmd_type;
+    query_kind kind;
     uint32_t timeout;        /* request timeout in milliseconds */
     uint16_t max_memory;     /* max_memory_usage in MB, 0 for auto */
     uint16_t max_threads;    /* max_threads, 0 for auto */
     uint16_t max_parsers;    /* max_parsing_threads, 0 for auto */
     uint16_t encoding_check; /* encoding error handling, 0 for fail */
     bool host_credentials;   /* user may use the host's cloud credentials */
+    const char* program;     /* Program to run as clickhouse local. */
     /* Table function options; keep in sync with CHDB_MAX_TABLEFUNC_ARGS. */
     const char* url;
     const char* access_key;
@@ -58,8 +64,7 @@ typedef struct chdbCopyContext {
 #define CHDB_MAX_TABLEFUNC_ARGS 9
 
 /*
- * Runs `ctx`'s copy through a chDB helper, in the calling transaction. Returns
- * the rows that crossed, and raises rather than returning on any failure.
+ * Run COPY in the current transaction. Return the row count or raise an error.
  */
 extern uint64_t
 chdb_copy(chdbCopyContext* ctx);

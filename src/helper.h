@@ -5,27 +5,28 @@
 
 #include "utils/guc.h"
 
-#include "setup.h"
-
 /*
- * The chdb_helper process answering one COPY. The two sides meet on fixed
- * descriptors:
+ * File descriptors for one clickhouse local process.
  *
- *   fd 0   Native blocks in, INSERT, COPY TO
- *   fd 1   Native blocks out, SELECT, COPY FROM
- *   fd 2   error text
- *   fd 3   setup payload, closed once written
- *   exit   0 on success, CHDB_HELPER_LOST_BACKEND when the channel broke and
- *          there was nobody left to tell, else nonzero with fd 2 saying why
+ *   fd 0   Native blocks from Postgres for COPY TO
+ *   fd 1   Native blocks to Postgres for COPY FROM or SELECT
+ *   fd 2   error messages
+ *   fd 3   query script, closed after writing
  *
- * Row counts never cross: the Postgres side counts what it scanned or stored.
+ * ClickHouse returns zero on success. Postgres counts rows itself.
  */
 typedef struct chdbHelper chdbHelper;
 
-/*
- * Starts the helper on `query`, bound to `nparams` named parameters. The helper
- * dies with the backend.
- */
+typedef struct chdbHelperContext {
+    uint16_t max_memory;  /* max_memory_usage setting in MB, 0 for none */
+    uint16_t max_threads; /* max_threads setting, 0 for none */
+    uint16_t max_parsers; /* max_parsing_threads setting, 0 for none */
+    bool insert;          /* Postgres writes rows to stdin instead of reading stdout */
+    /* Allow clickhouse local to use host cloud credentials. */
+    bool host_credentials;
+    const char* program; /* Search PATH for names without a slash. */
+} chdbHelperContext;
+
 extern chdbHelper*
 chdb_helper_start(
     chdbHelperContext* ctx,

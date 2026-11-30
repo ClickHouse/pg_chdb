@@ -57,6 +57,18 @@
         NULL,                                                                          \
         NULL                                                                           \
     );                                                                                 \
+    DefineCustomStringVariable(                                                        \
+        ns ".clickhouse_path",                                                         \
+        "Program to run as clickhouse local.",                                         \
+        "Postgres searches its PATH for names without a slash.",                       \
+        &chdb_clickhouse_path,                                                         \
+        "clickhouse",                                                                  \
+        PGC_SUSET,                                                                     \
+        0,                                                                             \
+        NULL,                                                                          \
+        NULL,                                                                          \
+        NULL                                                                           \
+    );                                                                                 \
     MarkGUCPrefixReserved(ns);
 
 #endif /* CHDB_GUCS_H */

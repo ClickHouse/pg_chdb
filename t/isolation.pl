@@ -16,7 +16,7 @@ use Test::More;
 
 plan skip_all => 'needs POSIX signals' if $^O eq 'MSWin32';
 
-# Start a mock helper serve implemented by serve() below to test against.
+# Serve CSV slowly so COPY is still running when the signal arrives.
 my $port = PostgreSQL::Test::Cluster::get_free_port;
 my $server = fork;
 serve($port) unless $server;
@@ -73,7 +73,7 @@ done_testing;
 # The backend logs the pid at DEBUG1 as soon as it forks the helper.
 sub helper_pid {
     my ($node, $offset) = @_;
-    my $logged = qr/chdb: chdb_helper pid (\d+)/;
+    my $logged = qr/chdb: clickhouse local pid (\d+)/;
 
     eval { $node->wait_for_log($logged, $offset) } or return undef;
 

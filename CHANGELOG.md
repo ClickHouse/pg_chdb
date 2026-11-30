@@ -7,6 +7,24 @@ All notable changes to this project will be documented in this file. It uses the
   [Semantic Versioning]: https://semver.org/spec/v2.0.0.html
     "Semantic Versioning 2.0.0"
 
+## [v0.1.5] Unreleased
+
+### ⚠️ Breaking Changes
+
+*   Run queries with [clickhouse local]. Put `clickhouse` on the Postgres
+    server's `PATH` or set `chdb.clickhouse_path` and `chdb_hook.clickhouse_path`
+    to its full path.
+*   Use `BUNDLE_CLICKHOUSE=1` to download and install ClickHouse.
+    This replaces `BUNDLE_LIBCHDB` and `LIBCHDB_BUILD`.
+
+### ⬆️ Dependencies
+
+*   ClickHouse 26.8 or later replaces `libchdb`.
+
+  [v0.1.5]: https://github.com/clickhouse/pg_chdb/compare/v0.1.4...v0.1.5
+  [clickhouse local]: https://clickhouse.com/docs/operations/utilities/clickhouse-local
+    "ClickHouse Docs: clickhouse-local"
+
 ## [v0.1.4] Unreleased
 
 ### ⚡ 2026-11-25

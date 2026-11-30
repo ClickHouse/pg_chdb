@@ -5,8 +5,7 @@ CH_C_DIR     = $(PGCH_DIR)/clickhouse-c
 PG_CFLAGS    = -Wno-declaration-after-statement -Wall -Werror
 # -isystem keeps the vendored headers' warnings out of the -Werror build.
 # PGCH_MSG_PREFIX prefixes messages pg-clickhouse-c raises like our own.
-# clickhouse-c recopies reader errors through chc_err.msg, 256 bytes by
-# default, so match chdb_capture_error's buffer. native.c asserts the pairing.
+# The default 256-byte chc_err.msg can cut off type names in decoding errors.
 PG_CPPFLAGS  = -isystem $(CH_C_DIR) -isystem $(PGCH_DIR) -DPGCH_MSG_PREFIX='"chdb: "' \
                -DCHC_ERR_MSG_LEN=4096
 PG_CONFIG   ?= pg_config
