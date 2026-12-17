@@ -59,8 +59,7 @@ struct chdbHelper {
     char err_buf[CHDB_HELPER_ERR_MAX];
 };
 
-static void
-close_fd(int* fd) {
+static void close_fd(int* fd) {
     if (*fd >= 0) {
         close(*fd);
         *fd = -1;
@@ -68,8 +67,7 @@ close_fd(int* fd) {
 }
 
 /* Sleeps until `fd` is ready, letting a cancel or a shutdown through. */
-static void
-wait_fd(int fd, uint32 event) {
+static void wait_fd(int fd, uint32 event) {
     WaitLatchOrSocket(
         MyLatch,
         event | WL_LATCH_SET | WL_TIMEOUT | WL_EXIT_ON_PM_DEATH,
@@ -84,8 +82,7 @@ wait_fd(int fd, uint32 event) {
  * Takes whatever the helper has written to its error channel. Keeps the head of
  * it and discards the rest, since a full pipe would stall the helper.
  */
-static void
-drain_err(chdbHelper* h) {
+static void drain_err(chdbHelper* h) {
     char sink[CHDB_HELPER_ERR_MAX];
 
     while (h->err >= 0) {
@@ -104,8 +101,7 @@ drain_err(chdbHelper* h) {
 }
 
 /* Collects the helper's exit status. */
-static int
-reap(chdbHelper* h) {
+static int reap(chdbHelper* h) {
     if (h->reaped) {
         return h->status;
     }
@@ -123,8 +119,7 @@ reap(chdbHelper* h) {
 }
 
 /* Waits for the helper's error output to end, then reaps it. */
-static int
-drain_and_reap(chdbHelper* h) {
+static int drain_and_reap(chdbHelper* h) {
     while (h->err >= 0) {
         CHECK_FOR_INTERRUPTS();
         drain_err(h);
@@ -137,8 +132,7 @@ drain_and_reap(chdbHelper* h) {
 }
 
 /* Memory context callback, kills helper process. */
-static void
-stop_helper(void* arg) {
+static void stop_helper(void* arg) {
     chdbHelper* h = arg;
 
     close_fd(&h->data);
@@ -162,11 +156,11 @@ stop_helper(void* arg) {
  * to a character boundary: half a character reaches the client as text and
  * fails its encoding check.
  */
-static const char*
-helper_error(chdbHelper* h) {
+static const char* helper_error(chdbHelper* h) {
     /* Strip trailing newlines. */
     while (h->err_len &&
-           (h->err_buf[h->err_len - 1] == '\n' || h->err_buf[h->err_len - 1] == '\r')) {
+           (h->err_buf[h->err_len - 1] == '\n' || h->err_buf[h->err_len - 1] == '\r'))
+    {
         h->err_len--;
     }
     h->err_len =
@@ -194,8 +188,7 @@ helper_error(chdbHelper* h) {
 }
 
 /* How the helper ended, for a report it left no message of its own for. */
-static const char*
-helper_end(chdbHelper* h) {
+static const char* helper_end(chdbHelper* h) {
     if (h->status < 0) {
         return psprintf(
             "chDB (pid %d) could not be waited for: %s.",
@@ -215,8 +208,7 @@ helper_end(chdbHelper* h) {
 }
 
 /* Raises with whatever the helper managed to say before it went. */
-static void
-report_helper(chdbHelper* h, const char* what) {
+static void report_helper(chdbHelper* h, const char* what) {
     drain_and_reap(h);
     const char* detail = helper_error(h);
 
@@ -239,8 +231,7 @@ report_helper(chdbHelper* h, const char* what) {
     );
 }
 
-static void
-set_flag(int fd, int get, int set, int flag) {
+static void set_flag(int fd, int get, int set, int flag) {
     int flags = fcntl(fd, get);
 
     if (flags < 0 || fcntl(fd, set, flags | flag) < 0) {
@@ -253,8 +244,7 @@ set_flag(int fd, int get, int set, int flag) {
 }
 
 /* Moves a descriptor clear of the standard ones the helper is about to take. */
-static int
-reserve_fd(int fd) {
+static int reserve_fd(int fd) {
     if (fd > CHDB_SETUP_FD) {
         return fd;
     }
@@ -265,8 +255,7 @@ reserve_fd(int fd) {
 }
 
 /* dup2, except that a descriptor already in place only needs to stay open. */
-static bool
-place_fd(int fd, int target) {
+static bool place_fd(int fd, int target) {
     return fd == target ? fcntl(fd, F_SETFD, 0) == 0 : dup2(fd, target) == target;
 }
 
@@ -274,8 +263,7 @@ place_fd(int fd, int target) {
  * Returns true if the curnet user has the privedges of one or more roles.
  * These are formatted as a comma-delimited list of identifiers.
  */
-bool
-chdb_may_use_host_credentials(const char* roles) {
+bool chdb_may_use_host_credentials(const char* roles) {
     List* names = NIL;
     ListCell* lc;
 
@@ -297,8 +285,7 @@ chdb_may_use_host_credentials(const char* roles) {
  * identifiers. In a transaction state (that is, not during startup), also
  * validate that each of the identifiers corresponds to a role.
  */
-bool
-chdb_check_host_credentials_roles(char** newval, void** extra, GucSource source) {
+bool chdb_check_host_credentials_roles(char** newval, void** extra, GucSource source) {
     List* names = NIL;
     ListCell* lc;
 
@@ -350,8 +337,7 @@ chdb_check_host_credentials_roles(char** newval, void** extra, GucSource source)
  * and container metadata services. chDB resolves no other cloud's credentials
  * from the host.
  */
-static void
-hide_host_credentials(void) {
+static void hide_host_credentials(void) {
     static const char* const unset[] = {
         "AWS_ACCESS_KEY_ID",
         "AWS_SECRET_ACCESS_KEY",
@@ -371,7 +357,8 @@ hide_host_credentials(void) {
     }
     if (setenv("AWS_CONFIG_FILE", "/dev/null", 1) != 0 ||
         setenv("AWS_SHARED_CREDENTIALS_FILE", "/dev/null", 1) != 0 ||
-        setenv("AWS_EC2_METADATA_DISABLED", "true", 1) != 0) {
+        setenv("AWS_EC2_METADATA_DISABLED", "true", 1) != 0)
+    {
         _exit(126);
     }
 }
@@ -380,8 +367,7 @@ hide_host_credentials(void) {
  * Everything between the fork and the exec runs in a process that still holds
  * the backend's Postgres state, so it may only _exit.
  */
-static void
-exec_helper(chdbHelper* h, const char* program, chdbHelperContext* ctx) {
+static void exec_helper(chdbHelper* h, const char* program, chdbHelperContext* ctx) {
     char* const argv[] = { (char*)program, NULL };
     int null           = open("/dev/null", O_RDWR);
 
@@ -394,7 +380,8 @@ exec_helper(chdbHelper* h, const char* program, chdbHelperContext* ctx) {
     if (!place_fd(ctx->cmd == CHDB_CMD_INSERT ? h->data_peer : null, STDIN_FILENO) ||
         !place_fd(ctx->cmd == CHDB_CMD_INSERT ? null : h->data_peer, STDOUT_FILENO) ||
         !place_fd(h->err_peer, STDERR_FILENO) ||
-        !place_fd(h->setup_peer, CHDB_SETUP_FD)) {
+        !place_fd(h->setup_peer, CHDB_SETUP_FD))
+    {
         _exit(126);
     }
 
@@ -416,8 +403,7 @@ exec_helper(chdbHelper* h, const char* program, chdbHelperContext* ctx) {
  * Writes `len` bytes to `fd`, taking the helper's error output whenever the
  * channel would block. False with errno set for a write that cannot go on.
  */
-static bool
-write_all(chdbHelper* h, int fd, const void* p, size_t len) {
+static bool write_all(chdbHelper* h, int fd, const void* p, size_t len) {
     const char* at = p;
 
     while (len) {
@@ -439,8 +425,7 @@ write_all(chdbHelper* h, int fd, const void* p, size_t len) {
 }
 
 /* Hands the helper its setup payload, then closes the channel it arrived on. */
-static void
-write_setup(chdbHelper* h, const char* setup, size_t len) {
+static void write_setup(chdbHelper* h, const char* setup, size_t len) {
     if (!write_all(h, h->setup, setup, len)) {
         /*
          * A closed read end means the helper is already going, and it accounts
@@ -459,8 +444,7 @@ write_setup(chdbHelper* h, const char* setup, size_t len) {
     close_fd(&h->setup);
 }
 
-static void
-append_string(StringInfo buf, const char* str) {
+static void append_string(StringInfo buf, const char* str) {
     uint32_t len = (uint32_t)strlen(str);
 
     appendBinaryStringInfo(buf, (char*)&len, sizeof(len));
@@ -468,8 +452,7 @@ append_string(StringInfo buf, const char* str) {
 }
 
 /* The payload src/setup.h describes. */
-static void
-build_setup(
+static void build_setup(
     StringInfo buf,
     chdbHelperContext* ctx,
     const char* query,
@@ -503,8 +486,7 @@ build_setup(
 }
 
 /* Both ends land in `h` before anything can raise, so cleanup owns them. */
-static void
-open_channel(int* first, int* second, bool duplex) {
+static void open_channel(int* first, int* second, bool duplex) {
     int fd[2];
 
     if ((duplex ? socketpair(AF_UNIX, SOCK_STREAM, 0, fd) : pipe(fd)) < 0) {
@@ -518,8 +500,7 @@ open_channel(int* first, int* second, bool duplex) {
     *second = fd[1];
 }
 
-chdbHelper*
-chdb_helper_start(
+chdbHelper* chdb_helper_start(
     chdbHelperContext* ctx,
     const char* query,
     const char* const* names,
@@ -595,8 +576,7 @@ chdb_helper_start(
  * Drain error output when data socket would block. A full error pipe prevents
  * helper from reading or writing data, so draining it lets helper continue.
  */
-size_t
-chdb_helper_recv(chdbHelper* h, void* buf, size_t len) {
+size_t chdb_helper_recv(chdbHelper* h, void* buf, size_t len) {
     for (;;) {
         CHECK_FOR_INTERRUPTS();
         ssize_t got = read(h->data, buf, len);
@@ -620,15 +600,13 @@ chdb_helper_recv(chdbHelper* h, void* buf, size_t len) {
     }
 }
 
-void
-chdb_helper_write(chdbHelper* h, const void* p, size_t len) {
+void chdb_helper_write(chdbHelper* h, const void* p, size_t len) {
     if (!write_all(h, h->data, p, len)) {
         report_helper(h, "error appending to chDB query");
     }
 }
 
-void
-chdb_helper_finish(chdbHelper* h) {
+void chdb_helper_finish(chdbHelper* h) {
     /* End of stream for the helper, which then finishes its insert. */
     close_fd(&h->data);
 

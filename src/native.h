@@ -19,8 +19,7 @@ typedef struct chdbDescribedColumn {
  * Read DESCRIBE rows from `helper`
  * Return chdbDescribedColumn list in caller memory context
  */
-extern List*
-chdb_native_describe(chdbHelper* helper);
+extern List* chdb_native_describe(chdbHelper* helper);
 
 /*
  * Scans the `attnums` columns of `rel` into `helper` as Native blocks carrying
@@ -36,8 +35,7 @@ chdb_copy_send(Relation rel, const char* structure, List* attnums, chdbHelper* h
  * table the caller has already checked. Returns the rows inserted, not counting
  * any a BEFORE trigger suppressed.
  */
-extern uint64_t
-chdb_copy_receive(
+extern uint64_t chdb_copy_receive(
     Relation rel,
     List* attnums,
     List* rtable,
@@ -51,8 +49,7 @@ chdb_copy_receive(
  * mapping chDB values to the Postgres types named in the caller's column
  * definition list and streaming the results back to the client.
  */
-Datum
-chdb_select_receive(
+Datum chdb_select_receive(
     char* query,
     ReturnSetInfo* rsinfo,
     TupleDesc tupdesc,

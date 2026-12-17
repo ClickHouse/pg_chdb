@@ -50,20 +50,17 @@ PG_MODULE_MAGIC;
  * Function returns the full chdb_hook library version.
  */
 PG_FUNCTION_INFO_V1(chdb_hook_version);
-Datum
-chdb_hook_version(PG_FUNCTION_ARGS) {
+Datum chdb_hook_version(PG_FUNCTION_ARGS) {
     PG_RETURN_TEXT_P(cstring_to_text(PGCHCB_VERSION));
 }
 
-void
-InitializeUtilityHook(void);
+void InitializeUtilityHook(void);
 
 /* previous hook */
 static ProcessUtility_hook_type PrevProcessUtility = NULL;
 
 /* The chDB process utility hook. */
-static void
-chDBProcessUtilityHook(
+static void chDBProcessUtilityHook(
     PlannedStmt* plannedStmt,
     const char* queryString,
     bool readOnlyTree,
@@ -109,8 +106,7 @@ static char* chdb_host_credentials_roles = NULL;
  * arn:aws:iam::123456789012:role/name. Only AWS role ARNs are recognized so
  * far, as chDB assumes no other kind of role.
  */
-static bool
-is_role_arn(const char* arn) {
+static bool is_role_arn(const char* arn) {
     const char* p = arn;
 
     if (strncmp(p, "arn:aws", 7) != 0) {
@@ -135,7 +131,8 @@ is_role_arn(const char* arn) {
     }
     for (p += 6; *p; p++) {
         if (!((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') ||
-              (*p >= '0' && *p <= '9') || strchr("+=,.@_/-", *p))) {
+              (*p >= '0' && *p <= '9') || strchr("+=,.@_/-", *p)))
+        {
             return false;
         }
     }
@@ -146,10 +143,8 @@ is_role_arn(const char* arn) {
 /*
  * _PG_init is the entry-point for the library.
  */
-void
-_PG_init(void);
-void
-_PG_init(void) {
+void _PG_init(void);
+void _PG_init(void) {
     if (IsBinaryUpgrade) {
         return;
     }
@@ -162,15 +157,13 @@ _PG_init(void) {
  * InitializeUtilityHook hooks chDBProcessUtilityHook into the process utility
  * hook to in order to intercept DDL commands.
  */
-void
-InitializeUtilityHook(void) {
-    PrevProcessUtility =
-        ProcessUtility_hook ? ProcessUtility_hook : standard_ProcessUtility;
+void InitializeUtilityHook(void) {
+    PrevProcessUtility  = ProcessUtility_hook ? ProcessUtility_hook
+                                              : standard_ProcessUtility;
     ProcessUtility_hook = chDBProcessUtilityHook;
 }
 
-static scheme
-scheme_for(const char* str) {
+static scheme scheme_for(const char* str) {
     if (str) {
         const char* ptr = strstr(str, "://");
         if (ptr) {
@@ -179,7 +172,8 @@ scheme_for(const char* str) {
             for (size_t sch = http_scheme; sch < CHDB_NO_SCHEME; sch++) {
                 for (size_t i = 0; scheme_name[sch][i]; i++) {
                     if (strlen(scheme_name[sch][i]) == len &&
-                        memcmp(str, scheme_name[sch][i], len) == 0) {
+                        memcmp(str, scheme_name[sch][i], len) == 0)
+                    {
                         return sch;
                     }
                 }
@@ -194,8 +188,7 @@ scheme_for(const char* str) {
  * A file:// URL reads and writes files on the server, which Postgres gates on
  * membership in a role. Apply the same gate as DoCopy() does.
  */
-static void
-check_server_file_privileges(bool is_from) {
+static void check_server_file_privileges(bool is_from) {
     if (is_from) {
         if (!has_privs_of_role(GetUserId(), ROLE_PG_READ_SERVER_FILES)) {
             ereport(
@@ -228,8 +221,7 @@ check_server_file_privileges(bool is_from) {
  * may copy the relation. Fills `ctx` with the locked relation and the columns
  * it checked; the caller must close the relation.
  */
-static void
-open_copy_relation(CopyStmt* copy, chdbCopyContext* ctx) {
+static void open_copy_relation(CopyStmt* copy, chdbCopyContext* ctx) {
     LOCKMODE lockmode = copy->is_from ? RowExclusiveLock : AccessShareLock;
     Relation rel      = table_openrv(copy->relation, lockmode);
 
@@ -249,8 +241,8 @@ open_copy_relation(CopyStmt* copy, chdbCopyContext* ctx) {
     ctx->attnums = CopyGetAttnums(RelationGetDescr(rel), rel, copy->attlist);
 
     /* Only the copied columns require privileges. */
-    Bitmapset** cols =
-        copy->is_from ? &perminfo->insertedCols : &perminfo->selectedCols;
+    Bitmapset** cols = copy->is_from ? &perminfo->insertedCols
+                                     : &perminfo->selectedCols;
     ListCell* lc;
     foreach (lc, ctx->attnums) {
         *cols =
@@ -297,7 +289,8 @@ open_copy_relation(CopyStmt* copy, chdbCopyContext* ctx) {
             ERROR,
             errcode(ERRCODE_WRONG_OBJECT_TYPE),
             errmsg(
-                "chdb: cannot copy from relation \"%s\"", RelationGetRelationName(rel)
+                "chdb: cannot copy from relation \"%s\"",
+                RelationGetRelationName(rel)
             ),
             errdetail_relkind_not_supported(rel->rd_rel->relkind)
         );
@@ -308,8 +301,7 @@ open_copy_relation(CopyStmt* copy, chdbCopyContext* ctx) {
  * Copy of `structure` with every newline turned into a space
  * Workaround for https://github.com/chdb-io/chdb-core/issues/158
  */
-static char*
-structure_on_one_line(const char* structure) {
+static char* structure_on_one_line(const char* structure) {
     char* flat = pstrdup(structure);
 
     for (char* cursor = flat; *cursor != '\0'; cursor++) {
@@ -325,8 +317,7 @@ structure_on_one_line(const char* structure) {
  * Fill `ctx` from `options`
  * Collect options unused by chDB in `*others`, or reject them when `others` is NULL
  */
-static void
-contextualize_options(chdbCopyContext* ctx, List* options, List** others) {
+static void contextualize_options(chdbCopyContext* ctx, List* options, List** others) {
     ListCell* lc;
     ctx->access_key     = "";
     ctx->access_secret  = "";
@@ -416,8 +407,7 @@ contextualize_options(chdbCopyContext* ctx, List* options, List** others) {
  * Parse URL from CREATE TABLE option
  * Reject unsupported schemes and check server file privileges for file URLs
  */
-static scheme
-option_url_scheme(const char* url, const char* option) {
+static scheme option_url_scheme(const char* url, const char* option) {
     scheme scheme = scheme_for(url);
 
     if (scheme == no_scheme) {
@@ -425,7 +415,9 @@ option_url_scheme(const char* url, const char* option) {
             ERROR,
             errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
             errmsg(
-                "chdb: cannot read URL \"%s\" specified by option \"%s\"", url, option
+                "chdb: cannot read URL \"%s\" specified by option \"%s\"",
+                url,
+                option
             )
         );
     }
@@ -440,8 +432,7 @@ option_url_scheme(const char* url, const char* option) {
  * Add columns inferred from URL to `create`
  * Store URL options in `from` and chDB options in `ctx` for subsequent copy
  */
-static void
-create_columns_from_url(
+static void create_columns_from_url(
     CreateStmt* create,
     chdbCreateFromURL* from,
     chdbCopyContext* ctx
@@ -462,8 +453,7 @@ create_columns_from_url(
 }
 
 /* Copy rows from `url` into newly created `relation` */
-static void
-copy_url_into(RangeVar* relation, char* url, chdbCopyContext* ctx) {
+static void copy_url_into(RangeVar* relation, char* url, chdbCopyContext* ctx) {
     CopyStmt* copy = makeNode(CopyStmt);
 
     copy->relation = relation;
@@ -486,8 +476,7 @@ copy_url_into(RangeVar* relation, char* url, chdbCopyContext* ctx) {
 /*
  * chDBProcessUtilityHook modifies the behaviour of DDL commands.
  */
-static void
-chDBProcessUtilityHook(
+static void chDBProcessUtilityHook(
     PlannedStmt* plannedStmt,
     const char* queryString,
     bool readOnlyTree,
@@ -567,7 +556,14 @@ chDBProcessUtilityHook(
         PreventCommandIfReadOnly("CREATE TABLE");
         create_columns_from_url(create, &from, &ctx);
         PrevProcessUtility(
-            plannedStmt, queryString, readOnlyTree, context, params, queryEnv, dest, qc
+            plannedStmt,
+            queryString,
+            readOnlyTree,
+            context,
+            params,
+            queryEnv,
+            dest,
+            qc
         );
         if (from.copy_url) {
             copy_url_into(create->relation, from.copy_url, &ctx);
@@ -578,6 +574,13 @@ chDBProcessUtilityHook(
 
     /* Continue with the internal execution. */
     PrevProcessUtility(
-        plannedStmt, queryString, readOnlyTree, context, params, queryEnv, dest, qc
+        plannedStmt,
+        queryString,
+        readOnlyTree,
+        context,
+        params,
+        queryEnv,
+        dest,
+        qc
     );
 }

@@ -26,8 +26,7 @@ typedef struct chdbHelper chdbHelper;
  * Starts the helper on `query`, bound to `nparams` named parameters. The helper
  * dies with the backend.
  */
-extern chdbHelper*
-chdb_helper_start(
+extern chdbHelper* chdb_helper_start(
     chdbHelperContext* ctx,
     const char* query,
     const char* const* names,
@@ -40,8 +39,7 @@ chdb_helper_start(
  * value of a host_credentials_roles GUC, and so may use the cloud credentials
  * of the host. A role that has since been dropped allows none.
  */
-extern bool
-chdb_may_use_host_credentials(const char* roles);
+extern bool chdb_may_use_host_credentials(const char* roles);
 
 /* GUC check hook for host_credentials_roles: a list of existing roles. */
 extern bool
@@ -51,15 +49,12 @@ chdb_check_host_credentials_roles(char** newval, void** extra, GucSource source)
  * Reads up to `len` bytes of Native output into `buf`. Returns number of bytes
  * read, or zero at end of stream. Reports helper failures as errors.
  */
-extern size_t
-chdb_helper_recv(chdbHelper* helper, void* buf, size_t len);
+extern size_t chdb_helper_recv(chdbHelper* helper, void* buf, size_t len);
 
 /* Sends one Native block, raising if the helper has gone. */
-extern void
-chdb_helper_write(chdbHelper* helper, const void* p, size_t len);
+extern void chdb_helper_write(chdbHelper* helper, const void* p, size_t len);
 
 /* Ends the stream and waits for the helper, raising unless it exited cleanly. */
-extern void
-chdb_helper_finish(chdbHelper* helper);
+extern void chdb_helper_finish(chdbHelper* helper);
 
 #endif /* CHDB_HELPER_H */

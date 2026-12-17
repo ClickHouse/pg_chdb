@@ -44,8 +44,7 @@ typedef struct azureURLParts {
 } azureURLParts;
 
 /* Creates the chDB query for a COPY. */
-static size_t
-make_ch_query(
+static size_t make_ch_query(
     chdbCopyContext* ctx,
     StringInfo query,
     const char** names,
@@ -53,20 +52,17 @@ make_ch_query(
 );
 
 /* Parses `url` into `parts`. */
-static void
-parse_azure_url(chdbCopyContext*, azureURLParts* parts);
+static void parse_azure_url(chdbCopyContext*, azureURLParts* parts);
 
 /* Extracts and returns the local file path from `url`. */
-static const char*
-get_local_path_from_file_url(const char* url);
+static const char* get_local_path_from_file_url(const char* url);
 
 /*
  * Structure clause for the columns `attnums` names, similar to how
  * pgch_structure_from_tupdesc builds for a whole relation. A COPY column list
  * decides which columns cross, so the clause has to follow it.
  */
-static char*
-structure_for_attnums(TupleDesc desc, List* attnums) {
+static char* structure_for_attnums(TupleDesc desc, List* attnums) {
     StringInfoData buf;
 
     initStringInfo(&buf);
@@ -92,8 +88,7 @@ structure_for_attnums(TupleDesc desc, List* attnums) {
  * Return a copy of `structure` with every bare `type` clause, along with any
  * parameters it takes, replaced with `String`.
  */
-static char*
-structure_as_string(const char* structure, const char* type) {
+static char* structure_as_string(const char* structure, const char* type) {
     StringInfoData buf;
     size_t len  = strlen(type);
     bool quoted = false;
@@ -104,7 +99,8 @@ structure_as_string(const char* structure, const char* type) {
             quoted = !quoted;
         }
         if (!quoted && strncmp(pos, type, len) == 0 && pos > structure &&
-            (pos[-1] == ' ' || pos[-1] == '(')) {
+            (pos[-1] == ' ' || pos[-1] == '('))
+        {
             const char* end = pos + len;
             if (*end == '(' && strchr(end, ')')) {
                 end = strchr(end, ')') + 1;
@@ -124,8 +120,7 @@ structure_as_string(const char* structure, const char* type) {
  * Returns true if `format` is one of the formats lacking Time64 support.
  * In such cases, `Time64` should be replaced with `String`.
  */
-static bool
-format_lacks_time64(const char* format) {
+static bool format_lacks_time64(const char* format) {
     static const char* const formats[] = {
         "Parquet",  "Arrow",        "ArrowStream", "ORC",         "Avro",
         "Protobuf", "ProtobufList", "MsgPack",     "BSONEachRow",
@@ -139,8 +134,7 @@ format_lacks_time64(const char* format) {
     return false;
 }
 
-uint64_t
-chdb_copy(chdbCopyContext* ctx) {
+uint64_t chdb_copy(chdbCopyContext* ctx) {
     /*
      * A value with no ClickHouse representation falls back to its Postgres
      * output function, which reads both of these GUCs. Take the settings for the
@@ -197,8 +191,7 @@ chdb_copy(chdbCopyContext* ctx) {
     return num_rows;
 }
 
-List*
-chdb_describe(chdbCopyContext* ctx) {
+List* chdb_describe(chdbCopyContext* ctx) {
     /* Build DESCRIBE with read settings without changing COPY context */
     chdbCopyContext describe = *ctx;
     StringInfoData ch_query;
@@ -241,13 +234,11 @@ chdb_describe(chdbCopyContext* ctx) {
 #define AWS_HOST ".amazonaws.com"
 
 /* Truncate on insert changes nothing outside INSERT INTO FUNCTION */
-static const char*
-truncate_setting(chdbCopyContext* ctx, const char* setting) {
+static const char* truncate_setting(chdbCopyContext* ctx, const char* setting) {
     return ctx->cmd_type == CHDB_CMD_INSERT ? setting : "";
 }
 
-static size_t
-make_ch_query(
+static size_t make_ch_query(
     chdbCopyContext* ctx,
     StringInfo query,
     const char** names,
@@ -298,7 +289,8 @@ make_ch_query(
 
         if (ctx->scheme == s3_scheme) {
             if (slash && slash - uri >= strlen(AWS_HOST) &&
-                !pg_strncasecmp(slash - strlen(AWS_HOST), AWS_HOST, strlen(AWS_HOST))) {
+                !pg_strncasecmp(slash - strlen(AWS_HOST), AWS_HOST, strlen(AWS_HOST)))
+            {
                 /* s3://{bucket}.s3.{region}.amazonaws.com/{path} */
                 PARAM("{url:String}", "url", psprintf("https://%s", uri));
             } else {
@@ -308,7 +300,8 @@ make_ch_query(
         } else {
             /* If it contains the host name, just emit. */
             if (slash && (slash - uri) >= strlen(GCS_HOST) &&
-                !pg_strncasecmp(uri, GCS_HOST, strlen(GCS_HOST))) {
+                !pg_strncasecmp(uri, GCS_HOST, strlen(GCS_HOST)))
+            {
                 /* gs://storage.googleapis.com/{bucket}/{path} */
                 PARAM("{url:String}", "url", psprintf("https://%s", uri));
             } else {
@@ -430,7 +423,9 @@ make_ch_query(
         PARAM(", {format:String}", "format", format);
         PARAM(", {structure:String}", "structure", ctx->structure);
         appendStringInfo(
-            query, ")%s", truncate_setting(ctx, " SETTINGS hdfs_truncate_on_insert = 1")
+            query,
+            ")%s",
+            truncate_setting(ctx, " SETTINGS hdfs_truncate_on_insert = 1")
         );
         break;
     default:
@@ -443,7 +438,9 @@ make_ch_query(
         bool joins = ctx->scheme != file_scheme && ctx->scheme != hdfs_scheme;
 
         appendStringInfo(
-            query, "%sdescribe_compact_output=1", joins ? ", " : " SETTINGS "
+            query,
+            "%sdescribe_compact_output=1",
+            joins ? ", " : " SETTINGS "
         );
     } else if (ctx->cmd_type == CHDB_CMD_SELECT && ctx->preserve_nested) {
         bool joins = ctx->scheme != file_scheme && ctx->scheme != hdfs_scheme;
@@ -458,7 +455,8 @@ make_ch_query(
 #else
         log_min_messages <= DEBUG1
 #endif
-    ) {
+    )
+    {
         /* Reassemble params for logging. */
         StringInfoData params;
         initStringInfo(&params);
@@ -487,8 +485,7 @@ make_ch_query(
 * Decomposition of an Azure URL into the arguments the `azureBlobStorage`
   engine expects.
 */
-static void
-parse_azure_url(chdbCopyContext* ctx, azureURLParts* parts) {
+static void parse_azure_url(chdbCopyContext* ctx, azureURLParts* parts) {
     /*
      * Based on Azure URL parsing for the url() function in ClickHouse 26.7:
      * https://github.com/ClickHouse/ClickHouse/blob/0b235b0/src/Storages/StorageURL.cpp#L2016-L2087
@@ -529,8 +526,8 @@ parse_azure_url(chdbCopyContext* ctx, azureURLParts* parts) {
         parts->container          = pnstrdup(uri, at - uri);
         const char* host_and_path = at + 1;
         const char* slash         = strchr(host_and_path, '/');
-        const char* host =
-            slash ? pnstrdup(host_and_path, slash - host_and_path) : host_and_path;
+        const char* host    = slash ? pnstrdup(host_and_path, slash - host_and_path)
+                                    : host_and_path;
         parts->path         = slash ? slash + 1 : "";
         const char* dot     = strchr(host, '.');
         const char* account = dot ? host : psprintf("%s.blob.core.windows.net", host);
@@ -562,11 +559,11 @@ parse_azure_url(chdbCopyContext* ctx, azureURLParts* parts) {
         );
     }
 
-    parts->account_url =
-        query ? psprintf("https://%s?%s", host, query) : psprintf("https://%s", host);
-    const char* slash = strchr(path, '/');
-    parts->container  = slash ? pnstrdup(path, slash - path) : path;
-    parts->path       = slash ? slash + 1 : "";
+    parts->account_url = query ? psprintf("https://%s?%s", host, query)
+                               : psprintf("https://%s", host);
+    const char* slash  = strchr(path, '/');
+    parts->container   = slash ? pnstrdup(path, slash - path) : path;
+    parts->path        = slash ? slash + 1 : "";
 
     if (parts->container[0] == '\0') {
         ereport(
@@ -582,8 +579,7 @@ parse_azure_url(chdbCopyContext* ctx, azureURLParts* parts) {
  * Get the local path from a file:// URL. Must be an absolute path or else it
  * raises an error.
  */
-static const char*
-get_local_path_from_file_url(const char* url) {
+static const char* get_local_path_from_file_url(const char* url) {
     /* https://github.com/ClickHouse/ClickHouse/blob/0b235b0/src/Storages/StorageURL.cpp#L2000-L2014*/
     const char* path = strstr(url, "://");
     if (!path) {

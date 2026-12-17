@@ -30,14 +30,12 @@ static const char native_format[] = "Native";
 /* Native bytes moved in one read or write. */
 #define CHDB_HELPER_IO_BYTES (256 * 1024)
 
-static void
-fail(const char* what) {
+static void fail(const char* what) {
     fprintf(stderr, "%s\n", what);
     exit(1);
 }
 
-static void*
-not_null(void* p) {
+static void* not_null(void* p) {
     if (!p) {
         fail("chdb: out of memory");
     }
@@ -46,8 +44,7 @@ not_null(void* p) {
 }
 
 /* The whole setup payload, which the backend closes once it has written it. */
-static char*
-read_setup(size_t* len) {
+static char* read_setup(size_t* len) {
     size_t cap = 64 * 1024;
     size_t got = 0;
     char* buf  = not_null(malloc(cap));
@@ -79,8 +76,7 @@ typedef struct cursor {
     const char* end;
 } cursor;
 
-static uint8_t
-take1(cursor* c) {
+static uint8_t take1(cursor* c) {
     if (c->at == c->end) {
         fail("chdb: setup payload is truncated");
     }
@@ -88,8 +84,7 @@ take1(cursor* c) {
     return (uint8_t)*c->at++;
 }
 
-static uint16_t
-take2(cursor* c) {
+static uint16_t take2(cursor* c) {
     if ((size_t)(c->end - c->at) < sizeof(uint16_t)) {
         fail("chdb: setup payload is truncated");
     }
@@ -106,8 +101,7 @@ typedef struct str {
     size_t len;
 } str;
 
-static str
-take_str(cursor* c) {
+static str take_str(cursor* c) {
     if ((size_t)(c->end - c->at) < sizeof(uint32_t)) {
         fail("chdb: setup payload is truncated");
     }
@@ -134,8 +128,7 @@ typedef struct params {
 } params;
 
 /* False once the backend has gone, which is not ours to report. */
-static bool
-write_all(const char* at, size_t len) {
+static bool write_all(const char* at, size_t len) {
     while (len) {
         ssize_t put = write(STDOUT_FILENO, at, len);
 
@@ -151,8 +144,7 @@ write_all(const char* at, size_t len) {
 }
 
 /* COPY FROM: the query's Native blocks, straight out to the backend. */
-static int
-run_select(chdb_connection conn, str query, const params* par) {
+static int run_select(chdb_connection conn, str query, const params* par) {
     chdb_result* stream = chdb_stream_query_with_params_n(
         conn,
         query.data,
@@ -209,8 +201,7 @@ run_select(chdb_connection conn, str query, const params* par) {
  * Run queries unsupported by streaming API, including DESCRIBE
  * Buffer complete result in memory
  */
-static int
-run_query(chdb_connection conn, str query, const params* par) {
+static int run_query(chdb_connection conn, str query, const params* par) {
     chdb_result* result = chdb_query_with_params_n(
         conn,
         query.data,
@@ -242,8 +233,7 @@ run_query(chdb_connection conn, str query, const params* par) {
 }
 
 /* COPY TO: the backend's Native blocks, straight into the insert. */
-static int
-run_insert(chdb_connection conn, str query, const params* par) {
+static int run_insert(chdb_connection conn, str query, const params* par) {
     chdb_insert_stream stream = chdb_stream_insert_with_params_n(
         conn,
         query.data,
@@ -304,8 +294,7 @@ run_insert(chdb_connection conn, str query, const params* par) {
     return error ? EXIT_FAILURE : EXIT_SUCCESS;
 }
 
-chdb_connection*
-open_connection(
+chdb_connection* open_connection(
     uint16_t max_mem,
     uint16_t max_threads,
     uint16_t max_parsers,
@@ -317,7 +306,10 @@ open_connection(
     snprintf(parse_opt, 32, "--max_parsing_threads=%" PRIu16, max_parsers);
     char mem_opt[32];
     snprintf(
-        mem_opt, 32, "--max_memory_usage=%" PRIu64, (uint64_t)max_mem * 1024 * 1024
+        mem_opt,
+        32,
+        "--max_memory_usage=%" PRIu64,
+        (uint64_t)max_mem * 1024 * 1024
     );
     char tz_opt[128];
     snprintf(tz_opt, 128, "--session_timezone=%.*s", (int)timezone.len, timezone.data);
@@ -344,8 +336,7 @@ open_connection(
     return conn;
 }
 
-int
-main(void) {
+int main(void) {
     size_t len;
     char* setup          = read_setup(&len);
     cursor cur           = { setup, setup + len };

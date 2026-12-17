@@ -17,8 +17,7 @@
 #include "create.h"
 
 /* Remove `name` from `create` options and return its value, or NULL if absent */
-static char*
-take_url_option(CreateStmt* create, const char* name) {
+static char* take_url_option(CreateStmt* create, const char* name) {
     ListCell* lc;
 
     foreach (lc, create->options) {
@@ -34,15 +33,15 @@ take_url_option(CreateStmt* create, const char* name) {
     return NULL;
 }
 
-bool
-chdb_creates_from_url(CreateStmt* create) {
+bool chdb_creates_from_url(CreateStmt* create) {
     ListCell* lc;
 
     foreach (lc, create->options) {
         DefElem* elem = lfirst(lc);
 
         if (strcmp(elem->defname, CHDB_STRUCTURE_FROM) == 0 ||
-            strcmp(elem->defname, CHDB_COPY_FROM) == 0) {
+            strcmp(elem->defname, CHDB_COPY_FROM) == 0)
+        {
             return true;
         }
     }
@@ -54,8 +53,7 @@ chdb_creates_from_url(CreateStmt* create) {
  * Report existing relation before requesting remote schema
  * Reject IF NOT EXISTS because subsequent copy requires newly created relation
  */
-static void
-error_if_relation_exists(CreateStmt* create) {
+static void error_if_relation_exists(CreateStmt* create) {
     Oid nspid = RangeVarGetCreationNamespace(create->relation);
 
     if (!OidIsValid(get_relname_relid(create->relation->relname, nspid))) {
@@ -80,8 +78,7 @@ error_if_relation_exists(CreateStmt* create) {
     );
 }
 
-void
-chdb_create_from_url(CreateStmt* create, chdbCreateFromURL* from) {
+void chdb_create_from_url(CreateStmt* create, chdbCreateFromURL* from) {
     from->structure_url = take_url_option(create, CHDB_STRUCTURE_FROM);
     from->copy_url      = take_url_option(create, CHDB_COPY_FROM);
 
@@ -95,7 +92,8 @@ chdb_create_from_url(CreateStmt* create, chdbCreateFromURL* from) {
                 CHDB_COPY_FROM
             ),
             errdetail(
-                "\"%s\" derives the columns from the URL it loads.", CHDB_COPY_FROM
+                "\"%s\" derives the columns from the URL it loads.",
+                CHDB_COPY_FROM
             )
         );
     }
@@ -125,12 +123,11 @@ chdb_create_from_url(CreateStmt* create, chdbCreateFromURL* from) {
     error_if_relation_exists(create);
 }
 
-List*
-chdb_url_columns(chdbCopyContext* ctx) {
+List* chdb_url_columns(chdbCopyContext* ctx) {
     List* columns = NIL;
     ListCell* lc;
-    bool infer_structure =
-        ctx->structure[0] == '\0' || strcmp(ctx->structure, "auto") == 0;
+    bool infer_structure = ctx->structure[0] == '\0' ||
+                           strcmp(ctx->structure, "auto") == 0;
     StringInfoData structure;
 
     initStringInfo(&structure);
@@ -142,8 +139,13 @@ chdb_url_columns(chdbCopyContext* ctx) {
         chc_err err = {};
 
         if (chc_type_parse(
-                described->type, strlen(described->type), &pgch_alloc, &parsed, &err
-            ) != CHC_OK) {
+                described->type,
+                strlen(described->type),
+                &pgch_alloc,
+                &parsed,
+                &err
+            ) != CHC_OK)
+        {
             pgch_raise(&err, ERRCODE_FEATURE_NOT_SUPPORTED, NULL, where);
         }
 

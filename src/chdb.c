@@ -40,10 +40,8 @@ static char* chdb_host_credentials_roles = NULL;
 /*
  * _PG_init is the entry-point for the library.
  */
-void
-_PG_init(void);
-void
-_PG_init(void) {
+void _PG_init(void);
+void _PG_init(void) {
     if (IsBinaryUpgrade) {
         return;
     }
@@ -55,8 +53,7 @@ _PG_init(void) {
  * Function returns the full chdb extension library version.
  */
 PG_FUNCTION_INFO_V1(pgchdb_version);
-Datum
-pgchdb_version(PG_FUNCTION_ARGS) {
+Datum pgchdb_version(PG_FUNCTION_ARGS) {
     PG_RETURN_TEXT_P(cstring_to_text(PGCHCB_VERSION));
 }
 
@@ -66,8 +63,7 @@ pgchdb_version(PG_FUNCTION_ARGS) {
  * definition list.
  */
 PG_FUNCTION_INFO_V1(chdb_query);
-Datum
-chdb_query(PG_FUNCTION_ARGS) {
+Datum chdb_query(PG_FUNCTION_ARGS) {
     char* sql             = text_to_cstring(PG_GETARG_TEXT_P(0));
     ReturnSetInfo* rsinfo = (ReturnSetInfo*)fcinfo->resultinfo;
 

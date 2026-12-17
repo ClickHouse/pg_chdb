@@ -61,14 +61,12 @@ typedef struct chdbCopyContext {
  * Runs `ctx`'s copy through a chDB helper, in the calling transaction. Returns
  * the rows that crossed, and raises rather than returning on any failure.
  */
-extern uint64_t
-chdb_copy(chdbCopyContext* ctx);
+extern uint64_t chdb_copy(chdbCopyContext* ctx);
 
 /*
  * Return columns reported by DESCRIBE for URL in `ctx`
  * Infer structure when no structure option was provided
  */
-extern List*
-chdb_describe(chdbCopyContext* ctx);
+extern List* chdb_describe(chdbCopyContext* ctx);
 
 #endif /* CHDB_COPY_H */

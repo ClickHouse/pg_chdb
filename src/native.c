@@ -79,8 +79,7 @@
  * parser splits it: quoting, nesting and Enum8('a' = 1, 'b' = 2) come for free.
  * Children belong to the Tuple, which the writer's parent context outlives.
  */
-static pgch_writer*
-writer_for(const char* structure, int nattrs) {
+static pgch_writer* writer_for(const char* structure, int nattrs) {
     char* tuple = psprintf("Tuple(%s)", structure);
     chc_type* type;
     chc_err err = {};
@@ -126,8 +125,7 @@ typedef struct nativeSink {
     uint8_t buf[CHDB_NATIVE_SINK_BYTES];
 } nativeSink;
 
-static void
-sink_flush(nativeSink* s) {
+static void sink_flush(nativeSink* s) {
     if (s->len) {
         chdb_helper_write(s->helper, s->buf, s->len);
         s->len = 0;
@@ -154,8 +152,7 @@ sink_write(void* ud, const void* p, size_t len, chc_err* err pg_attribute_unused
     return CHC_OK;
 }
 
-static nativeSink*
-sink_for(chdbHelper* helper) {
+static nativeSink* sink_for(chdbHelper* helper) {
     nativeSink* s = palloc0(sizeof(*s));
 
     s->helper = helper;
@@ -168,13 +165,16 @@ sink_for(chdbHelper* helper) {
  * Writes buffered rows to helper as one Native block. Sends data as encoder
  * produces it instead of copying entire block into another buffer first.
  */
-static void
-send_block(pgch_writer* w, nativeSink* sink) {
+static void send_block(pgch_writer* w, nativeSink* sink) {
     chc_err err = {};
 
     if (chc_block_write(
-            &sink->io, pgch_writer_build(w), &pgch_block_opts_local, &err
-        ) != CHC_OK) {
+            &sink->io,
+            pgch_writer_build(w),
+            &pgch_block_opts_local,
+            &err
+        ) != CHC_OK)
+    {
         pgch_raise(&err, ERRCODE_EXTERNAL_ROUTINE_EXCEPTION, "block write: ", NULL);
     }
     pgch_writer_reset(w);
@@ -182,8 +182,7 @@ send_block(pgch_writer* w, nativeSink* sink) {
 }
 
 /* table_beginscan gained a caller flags argument in PG 19. */
-static inline TableScanDesc
-begin_scan(Relation rel) {
+static inline TableScanDesc begin_scan(Relation rel) {
 #if PG_VERSION_NUM >= 190000
     return table_beginscan(rel, GetActiveSnapshot(), 0, NULL, 0);
 #else
@@ -192,8 +191,7 @@ begin_scan(Relation rel) {
 }
 
 /* pgch_append_slot over `attnums` rather than every streamed attribute. */
-static void
-append_slot(pgch_writer* w, TupleTableSlot* slot, List* attnums) {
+static void append_slot(pgch_writer* w, TupleTableSlot* slot, List* attnums) {
     TupleDesc desc = slot->tts_tupleDescriptor;
     size_t col     = 0;
 
@@ -275,8 +273,7 @@ typedef struct nativeSource {
 } nativeSource;
 
 /* Helper failures are reported directly, so callback always returns success. */
-static int
-source_read(
+static int source_read(
     void* ud,
     void* buf,
     size_t len,
@@ -291,15 +288,13 @@ source_read(
 }
 
 /* Checks for interrupts before decoder refills input buffer. */
-static int
-source_cancelled(void* ud pg_attribute_unused()) {
+static int source_cancelled(void* ud pg_attribute_unused()) {
     CHECK_FOR_INTERRUPTS();
 
     return 0;
 }
 
-static const chc_block*
-source_next(void* ud) {
+static const chc_block* source_next(void* ud) {
     nativeSource* s = ud;
     chc_block* block;
     chc_err err = {};
@@ -312,9 +307,11 @@ source_next(void* ud) {
 
     /* NULL block without an error marks end of stream. */
     if (chc_block_read(s->in, &pgch_alloc, &pgch_block_opts_local, &block, &err) !=
-        CHC_OK) {
+        CHC_OK)
+    {
         s->error = MemoryContextStrdup(
-            s->cxt, err.msg[0] ? err.msg : "chDB block could not be read"
+            s->cxt,
+            err.msg[0] ? err.msg : "chDB block could not be read"
         );
         block = NULL;
     }
@@ -323,14 +320,12 @@ source_next(void* ud) {
     return block;
 }
 
-static const char*
-source_error(void* ud) {
+static const char* source_error(void* ud) {
     return ((nativeSource*)ud)->error;
 }
 
 /* Creates block reader for helper output in current memory context. */
-static pgch_block_source
-source_for(chdbHelper* helper) {
+static pgch_block_source source_for(chdbHelper* helper) {
     nativeSource* s = palloc0(sizeof(*s));
     chc_err err     = {};
 
@@ -339,7 +334,8 @@ source_for(chdbHelper* helper) {
     s->io = (chc_io){ .ud = s, .read = source_read, .check_cancel = source_cancelled };
     s->in = pgch_in_alloc();
     if (chc_in_init(s->in, &s->io, &pgch_alloc, CHDB_NATIVE_SOURCE_BYTES, &err) !=
-        CHC_OK) {
+        CHC_OK)
+    {
         pgch_raise(&err, ERRCODE_EXTERNAL_ROUTINE_EXCEPTION, "reader init: ", NULL);
     }
 
@@ -379,18 +375,16 @@ insert_index_tuples(ResultRelInfo* rri, TupleTableSlot* slot, EState* estate) {
 }
 
 /* Index entries and AFTER ROW triggers for a tuple already in the table. */
-static void
-after_insert(nativeInsert* ins, ResultRelInfo* rri, TupleTableSlot* slot) {
-    List* recheck =
-        rri->ri_NumIndices > 0 ? insert_index_tuples(rri, slot, ins->estate) : NIL;
+static void after_insert(nativeInsert* ins, ResultRelInfo* rri, TupleTableSlot* slot) {
+    List* recheck = rri->ri_NumIndices > 0 ? insert_index_tuples(rri, slot, ins->estate)
+                                           : NIL;
 
     ExecARInsertTriggers(ins->estate, rri, slot, recheck, ins->transition);
     list_free(recheck);
 }
 
 /* Writes the buffered rows out, as CopyMultiInsertBufferFlush does. */
-static void
-flush_buffer(nativeInsert* ins) {
+static void flush_buffer(nativeInsert* ins) {
     if (!ins->nused) {
         return;
     }
@@ -418,8 +412,7 @@ flush_buffer(nativeInsert* ins) {
 }
 
 /* Slot to build the next buffered row in. */
-static TupleTableSlot*
-buffer_slot(nativeInsert* ins) {
+static TupleTableSlot* buffer_slot(nativeInsert* ins) {
     if (!ins->slots[ins->nused]) {
         ins->slots[ins->nused] = table_slot_create(ins->target->ri_RelationDesc, NULL);
     }
@@ -428,18 +421,19 @@ buffer_slot(nativeInsert* ins) {
 }
 
 /* Stores the row `buffer_slot` handed out, flushing once the buffer is full. */
-static void
-buffer_store(nativeInsert* ins, TupleTableSlot* slot) {
+static void buffer_store(nativeInsert* ins, TupleTableSlot* slot) {
     ins->bytes += heap_compute_data_size(
-        slot->tts_tupleDescriptor, slot->tts_values, slot->tts_isnull
+        slot->tts_tupleDescriptor,
+        slot->tts_values,
+        slot->tts_isnull
     );
 
     /* The values point into the per-row context, so the slot needs its own. */
     ExecMaterializeSlot(slot);
     ins->nused++;
 
-    if (ins->nused >= CHDB_MAX_BUFFERED_TUPLES ||
-        ins->bytes >= CHDB_MAX_BUFFERED_BYTES) {
+    if (ins->nused >= CHDB_MAX_BUFFERED_TUPLES || ins->bytes >= CHDB_MAX_BUFFERED_BYTES)
+    {
         flush_buffer(ins);
     }
 }
@@ -448,8 +442,7 @@ buffer_store(nativeInsert* ins, TupleTableSlot* slot) {
  * One row into `rri`, the routed partition when there is one. False when an
  * FDW took the row and stored nothing, which counts as no row inserted.
  */
-static bool
-insert_row(nativeInsert* ins, ResultRelInfo* rri, TupleTableSlot* slot) {
+static bool insert_row(nativeInsert* ins, ResultRelInfo* rri, TupleTableSlot* slot) {
     if (rri->ri_FdwRoutine) {
         slot = rri->ri_FdwRoutine->ExecForeignInsert(ins->estate, rri, slot, NULL);
         if (!slot) {
@@ -463,7 +456,11 @@ insert_row(nativeInsert* ins, ResultRelInfo* rri, TupleTableSlot* slot) {
     }
 
     table_tuple_insert(
-        rri->ri_RelationDesc, slot, ins->cid, ins->ti_options, ins->bistate
+        rri->ri_RelationDesc,
+        slot,
+        ins->cid,
+        ins->ti_options,
+        ins->bistate
     );
     after_insert(ins, rri, slot);
 
@@ -480,8 +477,7 @@ typedef struct nativeDefaults {
     ExprState** exprs;
 } nativeDefaults;
 
-static nativeDefaults
-defaults_for(Relation rel, List* attnums) {
+static nativeDefaults defaults_for(Relation rel, List* attnums) {
     TupleDesc desc          = RelationGetDescr(rel);
     nativeDefaults defaults = { .n     = 0,
                                 .dest  = palloc(desc->natts * sizeof(int)),
@@ -492,7 +488,8 @@ defaults_for(Relation rel, List* attnums) {
 
         /* ExecComputeStoredGenerated computes a generated column instead. */
         if (attr->attisdropped || attr->attgenerated ||
-            list_member_int(attnums, attnum)) {
+            list_member_int(attnums, attnum))
+        {
             continue;
         }
         Expr* expr = (Expr*)build_column_default(rel, attnum);
@@ -518,15 +515,16 @@ fill_defaults(const nativeDefaults* defaults, EState* estate, TupleTableSlot* sl
     MemoryContext oldcxt  = MemoryContextSwitchTo(econtext->ecxt_per_tuple_memory);
     for (int i = 0; i < defaults->n; i++) {
         slot->tts_values[defaults->dest[i]] = ExecEvalExpr(
-            defaults->exprs[i], econtext, &slot->tts_isnull[defaults->dest[i]]
+            defaults->exprs[i],
+            econtext,
+            &slot->tts_isnull[defaults->dest[i]]
         );
     }
     MemoryContextSwitchTo(oldcxt);
 }
 
 /* Reader errors carry the chDB message; the query text is the caller's. */
-pg_noreturn static void
-report_reader_error(const char* error) {
+pg_noreturn static void report_reader_error(const char* error) {
     ereport(
         ERROR,
         errcode(ERRCODE_EXTERNAL_ROUTINE_EXCEPTION),
@@ -539,11 +537,12 @@ report_reader_error(const char* error) {
  * Read one source column from each DESCRIBE row
  * describe_compact_output limits result to String name and type columns
  */
-List*
-chdb_native_describe(chdbHelper* helper) {
+List* chdb_native_describe(chdbHelper* helper) {
     /* Keep reader buffers temporary and allocate returned columns in caller context */
     MemoryContext streamcxt = AllocSetContextCreate(
-        CurrentMemoryContext, "chdb describe", ALLOCSET_SMALL_SIZES
+        CurrentMemoryContext,
+        "chdb describe",
+        ALLOCSET_SMALL_SIZES
     );
     MemoryContext oldcxt  = MemoryContextSwitchTo(streamcxt);
     pgch_block_source src = source_for(helper);
@@ -606,8 +605,7 @@ chdb_native_describe(chdbHelper* helper) {
  * filter, and on_error's soft-error retry. Defaults are evaluated per row, so
  * copyfrom.c's volatile_defexprs test has no analogue below.
  */
-uint64_t
-chdb_copy_receive(
+uint64_t chdb_copy_receive(
     Relation rel,
     List* attnums,
     List* rtable,
@@ -618,7 +616,9 @@ chdb_copy_receive(
     TupleDesc desc = RelationGetDescr(rel);
     /* Blocks and reader state live here, one row's values in rowcxt. */
     MemoryContext streamcxt = AllocSetContextCreate(
-        CurrentMemoryContext, "chdb stream", ALLOCSET_DEFAULT_SIZES
+        CurrentMemoryContext,
+        "chdb stream",
+        ALLOCSET_DEFAULT_SIZES
     );
     MemoryContext rowcxt =
         AllocSetContextCreate(CurrentMemoryContext, "chdb row", ALLOCSET_DEFAULT_SIZES);
@@ -728,10 +728,10 @@ chdb_copy_receive(
         proute = ExecSetupPartitionTupleRouting(estate, rel);
     }
 
-    bool before_row =
-        target->ri_TrigDesc && target->ri_TrigDesc->trig_insert_before_row;
-    bool instead_row =
-        target->ri_TrigDesc && target->ri_TrigDesc->trig_insert_instead_row;
+    bool before_row  = target->ri_TrigDesc &&
+                       target->ri_TrigDesc->trig_insert_before_row;
+    bool instead_row = target->ri_TrigDesc &&
+                       target->ri_TrigDesc->trig_insert_instead_row;
 
     /*
      * BEFORE and INSTEAD OF triggers may query the table, so rows they see
@@ -789,10 +789,10 @@ chdb_copy_receive(
             /* Raises when no partition of the row's key exists. */
             rri = ExecFindPartition(mtstate, target, proute, slot, estate);
             if (rri != routed) {
-                before_row =
-                    rri->ri_TrigDesc && rri->ri_TrigDesc->trig_insert_before_row;
-                instead_row =
-                    rri->ri_TrigDesc && rri->ri_TrigDesc->trig_insert_instead_row;
+                before_row  = rri->ri_TrigDesc &&
+                              rri->ri_TrigDesc->trig_insert_before_row;
+                instead_row = rri->ri_TrigDesc &&
+                              rri->ri_TrigDesc->trig_insert_instead_row;
                 ReleaseBulkInsertStatePin(ins.bistate);
                 routed = rri;
             }
@@ -813,7 +813,9 @@ chdb_copy_receive(
 #endif
             if (map) {
                 slot = execute_attr_map_slot(
-                    map->attrMap, slot, rri->ri_PartitionTupleSlot
+                    map->attrMap,
+                    slot,
+                    rri->ri_PartitionTupleSlot
                 );
             }
             slot->tts_tableOid = RelationGetRelid(rri->ri_RelationDesc);
@@ -827,7 +829,8 @@ chdb_copy_receive(
             ExecIRInsertTriggers(estate, rri, slot);
         } else {
             if (rri->ri_RelationDesc->rd_att->constr &&
-                rri->ri_RelationDesc->rd_att->constr->has_generated_stored) {
+                rri->ri_RelationDesc->rd_att->constr->has_generated_stored)
+            {
                 ExecComputeStoredGenerated(rri, estate, slot, CMD_INSERT);
             }
             if (!rri->ri_FdwRoutine && rri->ri_RelationDesc->rd_att->constr) {
@@ -838,8 +841,8 @@ chdb_copy_receive(
              * Routing already proved the partition constraint, unless a BEFORE
              * trigger has had the tuple since.
              */
-            if (rri->ri_RelationDesc->rd_rel->relispartition &&
-                (!proute || before_row)) {
+            if (rri->ri_RelationDesc->rd_rel->relispartition && (!proute || before_row))
+            {
                 ExecPartitionCheck(rri, slot, estate, true);
             }
 
@@ -896,8 +899,7 @@ chdb_copy_receive(
  * mapping chDB values to the Postgres types named in the caller's column
  * definition list and streaming the results back to the client.
  */
-Datum
-chdb_select_receive(
+Datum chdb_select_receive(
     char* query,
     ReturnSetInfo* rsinfo,
     TupleDesc tupdesc,
@@ -910,7 +912,9 @@ chdb_select_receive(
     MemoryContext old_ctx     = MemoryContextSwitchTo(query_ctx);
     tupdesc                   = CreateTupleDescCopy(tupdesc);
     Tuplestorestate* tupstore = tuplestore_begin_heap(
-        rsinfo->allowedModes & SFRM_Materialize_Random, false, work_mem
+        rsinfo->allowedModes & SFRM_Materialize_Random,
+        false,
+        work_mem
     );
 
     rsinfo->returnMode = SFRM_Materialize;
@@ -932,7 +936,9 @@ chdb_select_receive(
 
     /* Per-row values are copied into tuplestore; reset between rows. */
     MemoryContext row_cxt = AllocSetContextCreate(
-        CurrentMemoryContext, "chdb_query row", ALLOCSET_DEFAULT_SIZES
+        CurrentMemoryContext,
+        "chdb_query row",
+        ALLOCSET_DEFAULT_SIZES
     );
 
     /*
