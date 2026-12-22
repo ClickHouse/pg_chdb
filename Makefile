@@ -32,7 +32,7 @@ CLANG_FORMAT ?= clang-format
 # Binary dependency on specific version (for now) of libchdb. Optionally
 # download locally by setting BUNDLE_LIBCHDB and compile statically with
 # LIBCHDB_BUILD=static.
-LIBCHDB_VERSION ?= v26.11.1
+LIBCHDB_VERSION ?= v26.12.0
 LIBCHDB_BUILD   ?= dynamic
 
 # Header-only dependencies, vendored as submodules. clickhouse-c comes from

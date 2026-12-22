@@ -18,6 +18,7 @@ All notable changes to this project will be documented in this file. It uses the
 ### ⬆️ Dependencies
 
 *   Dropped support for libchdb v26.7.0.
+*   Added testing for chDB v26.12.0 ([#113])
 
   [v0.1.5]: https://github.com/clickhouse/pg_chdb/compare/v0.1.4...v0.1.5
 
