@@ -1,4 +1,4 @@
-chdb_hook 0.1.4
+chdb_hook 0.1.5
 ===============
 
 ## Synopsis
@@ -166,7 +166,7 @@ The format of URLs varies by the target.
 > [!IMPORTANT]
 > The `file://` scheme may not be supported on all systems, such as cloud
 > platforms, where the administrator compiles `chdb_hook` to prevent it (via
-> the `NO_FILE_SCHEME` option to `make`).
+> the `NO_FILE_SCHEME` or `NO_FILE_ACCESS` options to `make`).
 
 Must be an absolute path on the Postgres server. A relative path results in an
 error. The Postgres user must be a member of the `pg_read_server_files` or

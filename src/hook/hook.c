@@ -37,10 +37,11 @@ PG_MODULE_MAGIC;
 #endif
 
 /*
- * Remove file_scheme if CHDB_NO_FILE_SCHEME is defined. Works because the
- * `scheme_for()` considers only schemes < `CHDB_NO_SCHEME`.
+ * Remove file_scheme if CHDB_NO_FILE_SCHEME or CHDB_NO_FILE_ACCESS is
+ * defined. Works because the `scheme_for()` considers only schemes <
+ * `CHDB_NO_SCHEME`.
  */
-#ifdef CHDB_NO_FILE_SCHEME
+#if defined(CHDB_NO_FILE_SCHEME) || defined(CHDB_NO_FILE_ACCESS)
 #define CHDB_NO_SCHEME file_scheme
 #else
 #define CHDB_NO_SCHEME no_scheme

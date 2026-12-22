@@ -134,6 +134,20 @@ $$) AS (
        3 | 2147483650 | 1.52415787532388363 |   295.8 |  9.42477796076938 | num_3  | 2025-12-13 | 2025-12-19 02:42:00.003-08 | f    | 1.2.3.3 | 61f0c404-5cb3-11e7-907b-a6006ad3dba3
 (4 rows)
 
+-- Load a CSV file.
+\! cp -rf test/corpus/ /tmp/chdb-extension
+\set requests_csv /tmp/chdb-extension/requests.csv
+SELECT * FROM chdb_query(
+  format($$ SELECT * FROM file(%L, 'CSV') $$, :'requests_csv')
+) AS (id int, kind text, uri text);
+ id |    kind     |       uri        
+----+-------------+------------------
+  1 | page_view   | /users/profile
+  2 | Page_View   | /users/settings
+  3 | PAGE_VIEW   | /admin/dashboard
+  4 | add_to_cart | /products/shoes
+(4 rows)
+
 -- Clean up after any previous failed run.
 SET client_min_messages = error;
 DROP ROLE IF EXISTS chdb_not_querier;

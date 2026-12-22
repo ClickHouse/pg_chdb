@@ -11,6 +11,7 @@
  * Write errors to stderr and return nonzero status when backend must raise
  */
 
+#include <assert.h>
 #include <errno.h>
 #include <inttypes.h>
 #include <stdbool.h>
@@ -314,8 +315,16 @@ chdb_connection* open_connection(
     char tz_opt[128];
     snprintf(tz_opt, 128, "--session_timezone=%.*s", (int)timezone.len, timezone.data);
 
+#ifdef CHDB_NO_FILE_ACCESS
+    assert(strtod(CHDB_VERSION, NULL) >= 26.12);
+#endif
+
     chdb_connection* conn = chdb_connect(
+#ifdef CHDB_NO_FILE_ACCESS
+        11,
+#else
         10,
+#endif
         (char*[]){
             "chdb",
             "--allow_experimental_nullable_tuple_type",
@@ -323,6 +332,9 @@ chdb_connection* open_connection(
             "--output_format_native_write_json_as_string",
             "--output_format_native_encode_types_in_binary_format=0",
             "--date_time_output_format=iso",
+#ifdef CHDB_NO_FILE_ACCESS
+            "--restrict_local_filesystem_access",
+#endif
             threads_opt,
             parse_opt,
             mem_opt,

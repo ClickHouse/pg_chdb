@@ -264,6 +264,13 @@ To disable the `file://` scheme in the `COPY` hook, define `NO_FILE_SCHEME`:
 make NO_FILE_SCHEME=1
 ```
 
+To disable all file access and also the `file://` scheme in the `COPY` hook,
+define `NO_FILE_ACCESS`:
+
+```sh
+make NO_FILE_ACCESS=1
+```
+
 To install the extension in a custom prefix on PostgreSQL 18 or later, pass
 the `prefix` argument to `install` (but no other `make` targets):
 

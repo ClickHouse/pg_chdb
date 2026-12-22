@@ -16,6 +16,12 @@ ifneq ($(NO_FILE_SCHEME),)
 PG_CPPFLAGS += -DCHDB_NO_FILE_SCHEME=1
 endif
 
+# Define CHDB_NO_FILE_ACCESS to disable all file access via the
+# --restrict_local_filesystem_access connection option.
+ifneq ($(NO_FILE_ACCESS),)
+PG_CPPFLAGS += -DCHDB_NO_FILE_ACCESS=1
+endif
+
 PGXS := $(shell $(PG_CONFIG) --pgxs)
 include $(PGXS)
 

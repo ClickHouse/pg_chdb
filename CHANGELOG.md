@@ -7,7 +7,7 @@ All notable changes to this project will be documented in this file. It uses the
   [Semantic Versioning]: https://semver.org/spec/v2.0.0.html
     "Semantic Versioning 2.0.0"
 
-## [v0.1.5] Unreleased
+## [v0.1.5] 2026-12-22
 
 ### ⚡ Improvements
 
@@ -18,9 +18,23 @@ All notable changes to this project will be documented in this file. It uses the
 ### ⬆️ Dependencies
 
 *   Dropped support for libchdb v26.7.0.
-*   Added testing for chDB v26.12.0 ([#113])
+*   Added testing for chDB v26.12.0 ([#119])
+
+### 🏗️ Build Setup
+
+*   Added the `NO_FILE_ACCESS` option to `make`. When set, chdb and chdb_hook
+    will use the `--restrict_local_filesystem_access` option added to chdb
+    v26.12.0 to disable all access to the file system. It will also build
+    chdb_hook without support for the `file://` scheme, just as
+    `NO_FILE_SCHEME` does ([#120]).
 
   [v0.1.5]: https://github.com/clickhouse/pg_chdb/compare/v0.1.4...v0.1.5
+  [#117]: https://github.com/ClickHouse/pg_chdb/pull/117
+    "ClickHouse/pg_chdb#119 Set settings on connect rather than via `SET`"
+  [#119]: https://github.com/ClickHouse/pg_chdb/pull/119
+    "ClickHouse/pg_chdb#119 Test chdb v26.12.0"
+  [#120]: https://github.com/ClickHouse/pg_chdb/pull/120
+    "ClickHouse/pg_chdb#120 Add the `NO_FILE_ACCESS` option"
 
 ## [v0.1.4] 2026-11-25
 

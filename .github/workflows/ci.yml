@@ -21,7 +21,7 @@ jobs:
           no-os: windows
 
   test:
-    name: ${{ matrix.pg.emoji }} ${{ matrix.pg.arch }} 🐘 ${{ matrix.pg.version }} 🏠 ${{ matrix.libchdb }} ${{ matrix.build }}
+    name: ${{ matrix.pg.emoji }} ${{ matrix.pg.arch }} 🐘 ${{ matrix.pg.version }} 🏠 ${{ matrix.libchdb.version }} ${{ matrix.build }}
     needs: matrix
     runs-on: ${{ matrix.pg.runner }}
     permissions:
@@ -32,7 +32,11 @@ jobs:
       matrix:
         pg: ${{ fromJson(needs.matrix.outputs.matrix) }}
         build: [dynamic, static]
-        libchdb: [v26.12.0, v26.11.1, v26.9.0, v26.7.3]
+        libchdb:
+          - { version: v26.12.0, number: 26.12 }
+          - { version: v26.11.1, number: 26.11 }
+          - { version: v26.9.0, number: 26.09 }
+          - { version: v26.7.3, number: 26.07 }
     env:
       BUNDLE_LIBCHDB: ${{ case(matrix.pg.os == 'linux' || matrix.build == 'static', '1', '') }}
       LIBCHDB_BUILD: ${{ matrix.build }}
@@ -45,13 +49,13 @@ jobs:
         uses: pgxn/postgres-action@v0
         with:
           version: ${{ matrix.pg.version }}
-          packages: ${{ case(matrix.pg.os == 'linux', 'libkrb5-dev libipc-run-perl', 'krb5 cpanminus') }}
+          packages: ${{ case(matrix.pg.os == 'linux', 'libkrb5-dev libipc-run-perl', 'cpanminus') }}
       - name: Install IPC::Run on macOS
         if: matrix.pg.os == 'macos'
         run: cpanm --notest IPC::Run
       - name: Get chDB Version
         id: chdb
-        run: make LIBCHDB_VERSION=${{ matrix.libchdb }} libchdb-variables BUNDLE_LIBCHDB=1 >> $GITHUB_OUTPUT
+        run: make LIBCHDB_VERSION=${{ matrix.libchdb.version }} libchdb-variables BUNDLE_LIBCHDB=1 >> $GITHUB_OUTPUT
       - name: Cache chDB
         id: cache-chdb
         uses: actions/cache@v6
@@ -61,17 +65,17 @@ jobs:
             ${{ steps.chdb.outputs.directory }}/lib/libchdb.*
             ${{ steps.chdb.outputs.directory }}/include/chdb.h
       # chdb_helper can be shared across PG versions
-      - name: Cache chDB Helper
+      - name: Restore Helper
         if: matrix.build == 'static'
-        id: cache-helper
-        uses: actions/cache@v6
+        id: restore-helper
+        uses: actions/cache/restore@v6
         with:
           key: helper-${{ runner.os }}-${{ matrix.pg.arch }}-${{ steps.chdb.outputs.version }}-${{ hashFiles('src/helper/*.c', 'src/setup.h') }}
           path: |
             src/helper/chdb_helper
             src/helper/chdb_helper.o
       - name: Freshen chDB Helper
-        if: steps.cache-helper.outputs.cache-hit == 'true'
+        if: steps.restore-helper.outputs.cache-hit == 'true'
         run: touch src/helper/chdb_helper*
       - name: Install libchdb.so
         if: matrix.build == 'dynamic' && matrix.pg.os == 'macos'
@@ -80,8 +84,8 @@ jobs:
         # install, and sign libchdb.so.
         run: |
           set -eu
-          make ${{ steps.chdb.outputs.directory }}/lib/libchdb.so BUNDLE_LIBCHDB=1 LIBCHDB_VERSION=${{ matrix.libchdb }}
-          sudo BUNDLE_LIBCHDB=1 LIBCHDB_VERSION=${{ matrix.libchdb }} make install-libchdb
+          make ${{ steps.chdb.outputs.directory }}/lib/libchdb.so BUNDLE_LIBCHDB=1 LIBCHDB_VERSION=${{ matrix.libchdb.version }}
+          sudo BUNDLE_LIBCHDB=1 LIBCHDB_VERSION=${{ matrix.libchdb.version }} make install-libchdb
           sudo mkdir -p /usr/local/include
           sudo cp ${{ steps.chdb.outputs.directory }}/include/chdb.* /usr/local/include
           sudo install_name_tool -id /usr/local/lib/libchdb.so /usr/local/lib/libchdb.so
@@ -96,6 +100,15 @@ jobs:
           role-to-assume: ${{ secrets.aws_role_to_assume }}
           role-session-name: ${{ github.run_id }}
           aws-region: us-east-2
+      - name: Cache Helper
+        if: matrix.build == 'static'
+        id: cache-helper
+        uses: actions/cache/save@v6
+        with:
+          key: helper-${{ runner.os }}-${{ matrix.pg.arch }}-${{ steps.chdb.outputs.version }}-${{ hashFiles('src/helper/*.c', 'src/setup.h') }}
+          path: |
+            src/helper/chdb_helper
+            src/helper/chdb_helper.o
       - name: Start kv-rest
         run: make start-kv-rest KVREST_PORT=9631
       - name: Test
@@ -117,13 +130,51 @@ jobs:
           path: |
             regression.diffs
             results
-      - name: Test No File
+      - name: Test No File Scheme
         # NO_FILE_SCHEME disables file://; when set, file test should fail
         # with output that includes "could not open file". This step fails if
         # the test output does not include that text.
         run: |
-          (cd src/hook && rm -rf chdb_hook.* hook.o)
+          (cd src/hook && make clean)
           make -j $(nproc) NO_FILE_SCHEME=1
           sudo --preserve-env=BUNDLE_LIBCHDB,LIBCHDB_BUILD make install
           make installcheck TAP_TESTS= TESTS=test/sql/file.sql || true
           grep -s 'could not open file' regression.diffs
+
+      - name: Restore NO_FILE_ACCESS Helper
+        if: matrix.libchdb.number >= 26.12 && matrix.build == 'static'
+        id: restore-no-file-helper
+        uses: actions/cache/restore@v6
+        with:
+          key: no-file-helper-${{ runner.os }}-${{ matrix.pg.arch }}-${{ steps.chdb.outputs.version }}-${{ hashFiles('src/helper/*.c', 'src/setup.h') }}
+          path: |
+            src/helper/chdb_helper
+            src/helper/chdb_helper.o
+      - name: Freshen chDB Helper
+        if: steps.restore-no-file-helper.outputs.cache-hit == 'true'
+        run: touch src/helper/chdb_helper*
+      - name: Test No File Access
+        # NO_FILE_ACCESS disables file:/ and access to the file system; when
+        # set, file test should fail with output that includes "could not open
+        # file" and the extension test should fil with output matching
+        # "chdb_restricted_local_filesystem". This step fails if the output
+        # from either of those tests does not include the expected text.
+        if: matrix.libchdb.number >= 26.12
+        run: |
+          (cd src/hook && make clean)
+          (cd src/helper && make clean)
+          make -j $(nproc) NO_FILE_ACCESS=1
+          sudo --preserve-env=BUNDLE_LIBCHDB,LIBCHDB_BUILD make install
+          make installcheck TAP_TESTS= TESTS=test/sql/file.sql || true
+          grep -s 'could not open file' regression.diffs
+          make installcheck TAP_TESTS= TESTS=test/sql/extension.sql || true
+          grep -s 'chdb_restricted_local_filesystem' regression.diffs
+      - name: Cache NO_FILE_ACCESS Helper
+        if: matrix.libchdb.number >= 26.12 && matrix.build == 'static'
+        id: cache-no-file-helper
+        uses: actions/cache/save@v6
+        with:
+          key: no-file-helper-${{ runner.os }}-${{ matrix.pg.arch }}-${{ steps.chdb.outputs.version }}-${{ hashFiles('src/helper/*.c', 'src/setup.h') }}
+          path: |
+            src/helper/chdb_helper
+            src/helper/chdb_helper.o

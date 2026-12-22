@@ -93,6 +93,13 @@ $$) AS (
   uuid    uuid
 );
 
+-- Load a CSV file.
+\! cp -rf test/corpus/ /tmp/chdb-extension
+\set requests_csv /tmp/chdb-extension/requests.csv
+SELECT * FROM chdb_query(
+  format($$ SELECT * FROM file(%L, 'CSV') $$, :'requests_csv')
+) AS (id int, kind text, uri text);
+
 -- Clean up after any previous failed run.
 SET client_min_messages = error;
 DROP ROLE IF EXISTS chdb_not_querier;
