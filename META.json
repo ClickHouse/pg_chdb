@@ -27,7 +27,7 @@
     }
   },
   "no_index": {
-    "directory": ["dev"]
+    "directory": ["dev", "vendor"]
   },
   "resources": {
     "bugtracker": {
