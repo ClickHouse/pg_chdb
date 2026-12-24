@@ -327,11 +327,132 @@ subtest file => sub {
     );
 
     check_query(
+        $node, 'FROM with delimiter',
+        qq{
+            COPY stuff FROM 'file://$dir/nonesuch.csv' (
+                format 'CSV', delimiter '|'
+            )
+        },
+        qr/nonesuch.csv doesn't exist/,
+        qr[\QSELECT * FROM file({path:String}, {format:String}, {structure:String})],
+        qr[\Q{ path: "$dir/nonesuch.csv", format: "CSV", structure: "id Nullable(Int32)", format_csv_delimiter: "|" }],
+    );
+
+    local $@;
+    eval {
+        $node->safe_psql(
+            postgres => qq{
+                COPY stuff FROM 'file://$dir/nonesuch.csv' (
+                    format 'CSV', delimiter '||'
+                )
+            }
+        )
+    };
+    like $@, qr/COPY delimiter must be a single one-byte character/,
+        'Reject a multi-character delimiter';
+    unlike join("\n", server_log($node)), qr/executing chDB query/,
+        'Should not send a multi-character delimiter to the helper';
+
+    $@ = undef;
+    eval {
+        $node->safe_psql(
+            postgres => qq{
+                COPY stuff FROM 'file://$dir/nonesuch.csv' (
+                    format 'CSV', delimiter E'\\n'
+                )
+            }
+        )
+    };
+    like $@, qr/COPY delimiter cannot be newline or carriage return/,
+        'Reject an end-of-line delimiter';
+    unlike join("\n", server_log($node)), qr/executing chDB query/,
+        'Should not send an end-of-line delimiter to the helper';
+
+    $@ = undef;
+    eval {
+        $node->safe_psql(
+            postgres => qq{
+                COPY stuff FROM 'file://$dir/nonesuch.csv' (
+                    format 'CSV', delimiter '"'
+                )
+            }
+        )
+    };
+    like $@, qr/COPY delimiter and quote must be different/,
+        'Reject the CSV quote as a delimiter';
+    unlike join("\n", server_log($node)), qr/executing chDB query/,
+        'Should not send the CSV quote as a delimiter to the helper';
+
+    $@ = undef;
+    eval {
+        $node->safe_psql(
+            postgres => qq{
+                COPY stuff FROM 'file://$dir/nonesuch.csv' (
+                    format_csv_delimiter '|'
+                )
+            }
+        )
+    };
+    like $@, qr/chdb: option "format_csv_delimiter" not supported/,
+        'Reject canonical ClickHouse setting names';
+
+    $@ = undef;
+    eval {
+        $node->safe_psql(
+            postgres => qq{
+                COPY stuff FROM 'file://$dir/nonesuch.csv' (
+                    csv_delimiter '|'
+                )
+            }
+        )
+    };
+    like $@, qr/chdb: option "csv_delimiter" not supported/,
+        'Reject shortened ClickHouse setting names';
+
+    $@ = undef;
+    eval {
+        $node->safe_psql(
+            postgres => qq{
+                COPY stuff FROM 'file://$dir/nonesuch.csv' (
+                    delimiter '|', delimiter ','
+                )
+            }
+        )
+    };
+    like $@, qr/chdb: conflicting or redundant format settings/,
+        'Reject a format setting specified more than once';
+
+    $@ = undef;
+    eval {
+        $node->safe_psql(
+            postgres => qq{
+                COPY stuff FROM 'file://$dir/nonesuch.csv' (
+                    format_schema '/etc/passwd'
+                )
+            }
+        )
+    };
+    like $@, qr/chdb: option "format_schema" not supported/,
+        'Reject unmapped ClickHouse settings';
+    unlike join("\n", server_log($node)), qr/executing chDB query/,
+        'Should not send an unmapped setting to the helper';
+
+    check_query(
         $node, 'just TO file',
         qq{COPY stuff TO 'file://$dir/nonesuch.csv'},
         qr/^$/,
         qr[\QINSERT INTO FUNCTION file({path:String}, {format:String}, {structure:String}) SETTINGS engine_file_truncate_on_insert=1],
         qr[\Q{ path: "$dir/nonesuch.csv", format: "auto", structure: "id Nullable(Int32)" }],
+    );
+
+    check_query(
+        $node, 'COPY TO with delimiter',
+        qq{
+            COPY stuff TO 'file://$dir/delimited.csv' (format 'CSV', delimiter '|')
+        },
+        qr/^$/,
+        qr[\QINSERT INTO FUNCTION file({path:String}, {format:String}, {structure:String}) SETTINGS engine_file_truncate_on_insert=1],
+        qr[\Q{ path: "$dir/delimited.csv", format: "CSV", structure: "id Nullable(Int32)", format_csv_delimiter: "|" }],
     );
 
     is slurp_file("$dir/nonesuch.csv"), '', 'File should exist but be empty';

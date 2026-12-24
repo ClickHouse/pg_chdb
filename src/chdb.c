@@ -105,6 +105,6 @@ Datum chdb_query(PG_FUNCTION_ARGS) {
         .max_parsers      = (uint16_t)chdb_max_parsers,
         .host_credentials = chdb_may_use_host_credentials(chdb_host_credentials_roles),
     };
-    chdbHelper* helper = chdb_helper_start(&ctx, sql, NULL, NULL, 0);
+    chdbHelper* helper = chdb_helper_start(&ctx, sql, NULL, NULL, 0, NULL, NULL, 0);
     return chdb_select_receive(sql, rsinfo, tupdesc, helper);
 }
