@@ -1,4 +1,4 @@
-schema: "4.1"
+schema: "4.2"
 
 compilers:
   - path: /usr/bin/gcc

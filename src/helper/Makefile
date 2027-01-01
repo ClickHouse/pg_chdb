@@ -4,7 +4,6 @@ OBJS     = $(PROGRAM).o
 override CFLAGS  += -Wall -Werror -O2
 
 ifneq ($(LIBCHDB_DIR),)
-    override LIBCHDB_DIR := ../../$(LIBCHDB_DIR)
     override LDFLAGS += -L$(LIBCHDB_DIR)/lib
     override CFLAGS  += -I$(LIBCHDB_DIR)/include
 else
@@ -37,7 +36,17 @@ endif
 
 all: $(PROGRAM)
 
+$(OBJS): CPPFLAGS += -DHELPER_CHDB_VERSION=$(shell $(MAKE) --no-print-directory --silent chdb-version-num LIBCHDB_DIR=$(LIBCHDB_DIR) LIBCHDB_BUILD=$(LIBCHDB_BUILD))
 $(OBJS): chdb_helper.c ../setup.h
+
+# Print the CHDB_VERSION_NUMBER-compatible libchdb version number. Used to
+# define HELPER_CHDB_VERSION, for older versions of chDB that don't define
+# CHDB_VERSION_NUMBER.
+chdb-version-num: print_version.c
+	$(eval TMP := $(shell mktemp -d))
+	$(CC) $(CFLAGS) $(LDFLAGS) $< -o $(TMP)/$@
+	$(TMP)/$@
+	$(RM) -r $(TMP)
 
 .PHONY: clean
 clean:

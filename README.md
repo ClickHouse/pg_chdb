@@ -265,7 +265,7 @@ make NO_FILE_SCHEME=1
 ```
 
 To disable all file access and also the `file://` scheme in the `COPY` hook,
-define `NO_FILE_ACCESS`:
+use [chDB] library v26.12 or later and define `NO_FILE_ACCESS`:
 
 ```sh
 make NO_FILE_ACCESS=1

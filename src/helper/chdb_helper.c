@@ -25,6 +25,10 @@
 
 #include "../setup.h"
 
+#ifndef CHDB_VERSION_NUMBER
+#define CHDB_VERSION_NUMBER HELPER_CHDB_VERSION
+#endif
+
 /* Native is the only format either direction crosses in. */
 static const char native_format[] = "Native";
 
@@ -316,7 +320,9 @@ chdb_connection* open_connection(
     snprintf(tz_opt, 128, "--session_timezone=%.*s", (int)timezone.len, timezone.data);
 
 #ifdef CHDB_NO_FILE_ACCESS
-    assert(strtod(CHDB_VERSION, NULL) >= 26.12);
+#if CHDB_VERSION_NUMBER < 261200
+#error NO_FILE_ACCESS=1 requires libchdb 26.12 or later
+#endif
 #endif
 
     chdb_connection* conn = chdb_connect(

@@ -65,7 +65,7 @@ endif
 # Build against, install, uninstall a local copy of libchdb.
 ifneq ($(BUNDLE_LIBCHDB),)
 LIBCHDB_DIR = vendor/libchdb-$(LIBCHDB_VERSION)-$(OS)-$(ARCH)
-src/helper/chdb_helper: $(LIBCHDB_DIR)/lib/libchdb.$(if $(filter $(LIBCHDB_BUILD),static),a,so)
+LIBCHDB_FILE = $(LIBCHDB_DIR)/lib/libchdb.$(if $(filter $(LIBCHDB_BUILD),static),a,so)
 ifneq ($(LIBCHDB_BUILD),static)
 install: install-libchdb
 uninstall: uninstall-libchdb
@@ -106,8 +106,8 @@ $(CH_C_DIR)/clickhouse.h: .gitmodules
 	git submodule update --init --recursive
 
 # The only program linking libchdb, kept beside the library that starts it.
-src/helper/chdb_helper: $(wildcard src/helper/*.c) src/setup.h
-	@$(MAKE) -C $(dir $@) all LIBCHDB_DIR=$(LIBCHDB_DIR) LIBCHDB_BUILD=$(LIBCHDB_BUILD) NO_FILE_ACCESS=$(NO_FILE_ACCESS)
+src/helper/chdb_helper: $(wildcard src/helper/*.c) src/setup.h $(LIBCHDB_FILE)
+	@$(MAKE) -C $(dir $@) all LIBCHDB_DIR=$(if $(LIBCHDB_DIR),../../$(LIBCHDB_DIR),) LIBCHDB_BUILD=$(LIBCHDB_BUILD) NO_FILE_ACCESS=$(NO_FILE_ACCESS)
 
 # Install the helper. Write beside the live copy and rename over it: install
 # unlinks its target first, so a COPY starting in that moment finds no helper.

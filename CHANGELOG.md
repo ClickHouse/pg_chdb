@@ -7,6 +7,16 @@ All notable changes to this project will be documented in this file. It uses the
   [Semantic Versioning]: https://semver.org/spec/v2.0.0.html
     "Semantic Versioning 2.0.0"
 
+## [v0.1.6] Unreleased
+
+### ⬆️ Dependencies
+
+*   Added a compile-time check to raise an error when `NO_FILE_SCHEME=1` is
+    specified and the libchdb version is less than 26.12. Also noted this
+    requirement in the README.
+
+  [v0.1.6]: https://github.com/clickhouse/pg_chdb/compare/v0.1.5...v0.1.6
+
 ## [v0.1.5] 2026-12-22
 
 ### ⚡ Improvements
